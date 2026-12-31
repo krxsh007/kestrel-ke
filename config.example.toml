@@ -1,0 +1,50 @@
+# Kestrel: Local-First Hybrid Knowledge Engine Configuration
+
+[daemon]
+host = "127.0.0.1"
+port = 8765
+db_path = "~/.local/share/kestrel-ke/index.db"
+offline_only = false
+
+[ingestion]
+watched_dirs = ["~/Documents/Vault", "~/Documents/Papers"]
+ignore_patterns = [".git/**", ".obsidian/**", "**/node_modules/**"]
+private_dirs = ["~/Documents/Vault/Private"]
+confidential_dirs = ["~/Documents/Vault/Work"]
+debounce_ms = 500
+max_block_tokens = 512
+block_overlap_tokens = 64
+pdf_parser = "pymupdf"                          # "pymupdf" (fast/low-RAM) or "docling" (optional)
+async_graph_extraction = true
+
+[retrieval]
+hardware_profile = "balanced"                   # "cpu_lite" | "balanced" | "apple_silicon_high"
+embedding_model = "BAAI/bge-small-en-v1.5"      # 384-d quantized ONNX (or BAAI/bge-base-en-v1.5)
+embedding_dim = 384
+reranker_model = "Xenova/ms-marco-MiniLM-L-6-v2" # Or BAAI/bge-reranker-base on Apple Silicon/GPU
+rrf_k = 60
+rerank_top_n = 25
+default_top_k = 6
+default_graph_hops = 2
+
+[routing]
+local_base_url = "http://127.0.0.1:11434/v1"
+local_model = "qwen3:8b"
+cloud_provider = "anthropic"                    # or openai / gemini via LiteLLM
+cloud_model = "claude-sonnet-4-5"
+split_trust_pseudonymization = true             # Enables abstracted subgraph cloud mode for #confidential
+uncertainty_escalation_threshold = 0.55         # Escalate to cloud only when ambiguity > threshold
+semantic_cache_threshold = 0.96
+semantic_cache_invalidation_sim = 0.80          # Invalidate cache if new post-epoch block exceeds similarity
+daily_budget_usd = 1.00
+monthly_budget_usd = 15.00
+
+[gardener]
+enabled = true
+idle_minutes = 10
+min_confidence = 0.75
+stale_task_days = 14
+
+[observability]
+otel_enabled = true
+otlp_endpoint = "http://127.0.0.1:6006/v1/traces"

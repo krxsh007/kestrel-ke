@@ -28,17 +28,17 @@
 * **`[Tradeoff Fix]`** Added `sqlite-vec` loader with automatic pure-NumPy cosine fallback for cross-platform reliability.
 
 ### Tasks
-- [ ] Initialize Python 3.11+ project with `uv` (`pyproject.toml`, `daemon/`, `clients/cli/`, `evals/`, `tests/`).
-- [ ] Create `config.example.toml` and Pydantic Settings loader (`daemon/config.py`) supporting hardware profiles (`cpu_lite`, `balanced`, `apple_silicon_high`).
-- [ ] Implement SQLite WAL manager with single serialized async writer queue (`daemon/storage/db.py`) and initial migration (`001_init.sql`) covering all tables + FTS5 triggers.
-- [ ] Implement `PathSandbox` security utility (`daemon/ingestion/sandbox.py`).
-- [ ] Build FastAPI skeleton (`daemon/api/app.py`) on `127.0.0.1:8765` with auto-generated 256-bit loopback bearer token (`0600` permissions) and `GET /health`.
-- [ ] Configure `ruff`, `mypy`, `pytest` (`pytest-asyncio`), and `.github/workflows/ci.yml`.
+- [x] Initialize Python 3.11+ project with `uv` (`pyproject.toml`, `daemon/`, `clients/cli/`, `evals/`, `tests/`).
+- [x] Create `config.example.toml` and Pydantic Settings loader (`daemon/config.py`) supporting hardware profiles (`cpu_lite`, `balanced`, `apple_silicon_high`).
+- [x] Implement SQLite WAL manager with single serialized async writer queue (`daemon/storage/db.py`) and initial migration (`001_init.sql`) covering all tables + FTS5 triggers.
+- [x] Implement `PathSandbox` security utility (`daemon/ingestion/sandbox.py`).
+- [x] Build FastAPI skeleton (`daemon/api/app.py`) on `127.0.0.1:8765` with auto-generated 256-bit loopback bearer token (`0600` permissions) and `GET /health`.
+- [x] Configure `ruff`, `mypy`, `pytest` (`pytest-asyncio`), and `.github/workflows/ci.yml`.
 
 ### Exit Criteria
-- [ ] `GET /health` returns `200 OK` with DB status and `corpus_epoch`.
-- [ ] Unit tests verify path-traversal/symlink rejection, bearer auth enforcement, and FTS5 trigger sync.
-- [ ] `ruff`, `mypy`, and `pytest` pass cleanly in CI.
+- [x] `GET /health` returns `200 OK` with DB status and `corpus_epoch`.
+- [x] Unit tests verify path-traversal/symlink rejection, bearer auth enforcement, and FTS5 trigger sync.
+- [x] `ruff`, `mypy`, and `pytest` pass cleanly in CI.
 
 ---
 
