@@ -2,17 +2,22 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator, Iterable
 from contextlib import asynccontextmanager
+from dataclasses import asdict
 from typing import Any
 
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from daemon.api.auth import extract_bearer_token, load_or_create_token, verify_token
-from daemon.config import EngineConfig, load_config
-from daemon.ingestion.sandbox import PathSandbox
+from daemon.config import EngineConfig, PrivacyLevel, load_config
+from daemon.ingestion.delta import DeltaIngestionEngine
+from daemon.ingestion.sandbox import PathSandbox, SecurityError
+from daemon.ingestion.watcher import DebouncedVaultWatcher
+from daemon.retrieval.embedder import BaseEmbedder, LocalEmbedder
 from daemon.storage.db import DatabaseManager
 
 
@@ -41,6 +46,49 @@ class StatsResponse(BaseModel):
     cache_hits: int
     cache_hit_rate: float
     total_est_cost_usd: float
+
+
+class IngestRequest(BaseModel):
+    """Request payload for ``POST /ingest`` (file path or web clip)."""
+
+    file_path: str | None = None
+    title: str | None = None
+    content: str | None = None
+    source_url: str | None = None
+    tags: list[str] = Field(default_factory=list)
+    privacy_level: PrivacyLevel = "standard"
+    force_reembed: bool = False
+
+
+class IngestResponse(BaseModel):
+    """Response payload for ``POST /ingest``."""
+
+    doc_id: str | None
+    path: str
+    status: str
+    blocks_total: int
+    blocks_embedded: int
+    blocks_unchanged: int
+    blocks_deleted: int
+    corpus_epoch: int
+    elapsed_ms: float
+    error: str | None = None
+
+
+class ReindexRequest(BaseModel):
+    """Request payload for ``POST /reindex``."""
+
+    full: bool = False
+
+
+class ReindexResponse(BaseModel):
+    """Response payload for ``POST /reindex``."""
+
+    processed: int
+    indexed: int
+    unchanged: int
+    errors: int
+    corpus_epoch: int
 
 
 def _row_to_dict(row: Any) -> dict[str, Any]:
@@ -93,6 +141,8 @@ def create_app(
     config: EngineConfig | None = None,
     *,
     force_numpy_fallback: bool = False,
+    start_watcher: bool = False,
+    embedder: BaseEmbedder | None = None,
 ) -> FastAPI:
     """Create and configure the Kestrel FastAPI application."""
     cfg = config or load_config()
@@ -106,24 +156,52 @@ def create_app(
             force_numpy_fallback=force_numpy_fallback,
         )
         await db.initialize()
+        watcher: DebouncedVaultWatcher | None = None
         try:
             sandbox = PathSandbox(
                 cfg.ingestion.resolved_watched_dirs,
                 private_dirs=cfg.ingestion.resolved_private_dirs,
                 confidential_dirs=cfg.ingestion.resolved_confidential_dirs,
             )
+            active_embedder: BaseEmbedder = embedder or LocalEmbedder(
+                model_name=cfg.retrieval.embedding_model,
+                embedding_dim=cfg.retrieval.embedding_dim,
+                allow_fallback=True,
+                prefer_fallback=cfg.daemon.offline_only,
+            )
+            extraction_queue: asyncio.Queue[str] = asyncio.Queue()
+            ingestion_engine = DeltaIngestionEngine(
+                db=db,
+                sandbox=sandbox,
+                embedder=active_embedder,
+                config=cfg,
+                extraction_queue=extraction_queue,
+            )
             api_token = load_or_create_token(cfg.daemon.resolved_token_path)
             app.state.config = cfg
             app.state.db = db
             app.state.sandbox = sandbox
+            app.state.embedder = active_embedder
+            app.state.extraction_queue = extraction_queue
+            app.state.ingestion_engine = ingestion_engine
             app.state.api_token = api_token
+            if start_watcher and cfg.ingestion.resolved_watched_dirs:
+                watcher = DebouncedVaultWatcher(
+                    ingestion_engine, cfg, loop=asyncio.get_running_loop()
+                )
+                watcher.start()
+            app.state.watcher = watcher
         except Exception:
+            if watcher is not None:
+                await watcher.stop()
             await db.close()
             raise
 
         try:
             yield
         finally:
+            if watcher is not None:
+                await watcher.stop()
             await db.close()
 
     app = FastAPI(
@@ -189,6 +267,63 @@ def create_app(
             cache_hits=cache_hits,
             cache_hit_rate=cache_hit_rate,
             total_est_cost_usd=total_est_cost_usd,
+        )
+
+    @app.post("/ingest", response_model=IngestResponse)
+    async def ingest(
+        payload: IngestRequest,
+        request: Request,
+        _token: str = Depends(require_bearer_auth),
+    ) -> IngestResponse:
+        engine: DeltaIngestionEngine = request.app.state.ingestion_engine
+        if payload.file_path is not None:
+            try:
+                result = await engine.ingest_file(
+                    payload.file_path,
+                    force_reembed=payload.force_reembed,
+                )
+            except SecurityError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=str(exc),
+                ) from exc
+            except FileNotFoundError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail=str(exc),
+                ) from exc
+            return IngestResponse(**asdict(result))
+
+        if payload.content is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Either 'file_path' or 'content' must be provided",
+            )
+        title = payload.title or payload.source_url or "Untitled Clip"
+        result = await engine.ingest_web_clip(
+            title=title,
+            content=payload.content,
+            source_url=payload.source_url,
+            tags=payload.tags,
+            privacy_level=payload.privacy_level,
+        )
+        return IngestResponse(**asdict(result))
+
+    @app.post("/reindex", response_model=ReindexResponse)
+    async def reindex(
+        payload: ReindexRequest,
+        request: Request,
+        _token: str = Depends(require_bearer_auth),
+    ) -> ReindexResponse:
+        engine: DeltaIngestionEngine = request.app.state.ingestion_engine
+        db: DatabaseManager = request.app.state.db
+        results = await engine.reindex_all(full=payload.full)
+        return ReindexResponse(
+            processed=len(results),
+            indexed=sum(1 for r in results if r.status == "indexed"),
+            unchanged=sum(1 for r in results if r.status == "unchanged"),
+            errors=sum(1 for r in results if r.status == "error"),
+            corpus_epoch=await db.get_corpus_epoch(),
         )
 
     return app

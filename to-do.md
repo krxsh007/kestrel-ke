@@ -51,17 +51,17 @@
 * **`[Patent / Paper IP]`** Bumps `corpus_epoch` atomically on every committed block delta to drive epoch-safe cache invalidation.
 
 ### Tasks
-- [ ] Implement `watchdog` recursive file watcher with 500 ms debounce and `.gitignore`-style filters (`daemon/ingestion/watcher.py`).
-- [ ] Implement format parsers: Markdown (`markdown-it-py` + YAML frontmatter + wikilinks + dates), PDF (`PyMuPDF`), `.txt`, and `POST /ingest` web clips (`daemon/ingestion/parsers.py`).
-- [ ] Implement heading-scoped block chunker (512-token cap, 64-token overlap, byte offsets) + SHA-256 block delta differ (`daemon/ingestion/chunker.py`, `delta.py`).
-- [ ] Implement quantized ONNX embedding wrapper via `fastembed` (`daemon/retrieval/embedder.py`) with lazy loading and dimension validation against `index_metadata`.
-- [ ] Implement deletion/rename garbage collection + `ingestion_errors` logging for corrupt PDFs.
-- [ ] Add `ke ingest <path|url>` and `ke reindex` CLI commands.
+- [x] Implement `watchdog` recursive file watcher with 500 ms debounce and `.gitignore`-style filters (`daemon/ingestion/watcher.py`).
+- [x] Implement format parsers: Markdown (`markdown-it-py` + YAML frontmatter + wikilinks + dates), PDF (`PyMuPDF`), `.txt`, and `POST /ingest` web clips (`daemon/ingestion/parsers.py`).
+- [x] Implement heading-scoped block chunker (512-token cap, 64-token overlap, byte offsets) + SHA-256 block delta differ (`daemon/ingestion/chunker.py`, `delta.py`).
+- [x] Implement quantized ONNX embedding wrapper via `fastembed` (`daemon/retrieval/embedder.py`) with lazy loading and dimension validation against `index_metadata`.
+- [x] Implement deletion/rename garbage collection + `ingestion_errors` logging for corrupt PDFs.
+- [x] Add `ke ingest <path|url>` and `ke reindex` CLI commands.
 
 ### Exit Criteria
-- [ ] Integration test proves editing 1 of 20 Markdown sections re-embeds **strictly 1 block in < 500 ms**.
-- [ ] Deleting a file leaves 0 stale entries in `blocks`, `blocks_fts`, `block_vectors`, and `edges`.
-- [ ] Corrupt PDF logs cleanly to `ingestion_errors` without crashing the watcher.
+- [x] Integration test proves editing 1 of 20 Markdown sections re-embeds **strictly 1 block in < 500 ms**.
+- [x] Deleting a file leaves 0 stale entries in `blocks`, `blocks_fts`, `block_vectors`, and `edges`.
+- [x] Corrupt PDF logs cleanly to `ingestion_errors` without crashing the watcher.
 
 ---
 
