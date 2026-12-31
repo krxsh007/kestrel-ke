@@ -10,7 +10,7 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import httpx
 
@@ -26,6 +26,7 @@ from daemon.routing.clients import (
     LLMTransientError,
     OpenAICompatibleLocalClient,
 )
+from daemon.routing.conformal import ConformalCalibrator
 from daemon.routing.privacy import (
     LeakageGateAbortError,
     LocalOnlyEgressError,
@@ -34,6 +35,9 @@ from daemon.routing.privacy import (
 )
 from daemon.routing.split_trust import SplitTrustProcessor
 from daemon.storage.db import DatabaseManager
+
+if TYPE_CHECKING:
+    from daemon.routing.verifier import ClaimVerifier
 
 logger = logging.getLogger(__name__)
 
@@ -105,6 +109,8 @@ class RoutedAnswer:
     unverified_citations: list[str]
     fallback_reason: str | None = None
     total_latency_ms: float = 0.0
+    claim_support_ratio: float = 1.0
+    effective_threshold: float | None = None
 
 
 def _build_local_user_prompt(query: str, chunks: Sequence[RetrievedChunk]) -> str:
@@ -185,6 +191,9 @@ class HybridCascadeRouter:
         cache: EpochSafeSemanticCache | None = None,
         split_trust: SplitTrustProcessor | None = None,
         event_bus: EventBus | None = None,
+        claim_verifier: ClaimVerifier | None = None,
+        conformal_calibrator: ConformalCalibrator | None = None,
+        escalate_on_failed_verification: bool = False,
     ) -> None:
         self.config = config
         self.db = db
@@ -208,6 +217,9 @@ class HybridCascadeRouter:
         self.cache = cache
         self.split_trust = split_trust if split_trust is not None else SplitTrustProcessor()
         self.event_bus = event_bus
+        self.claim_verifier = claim_verifier
+        self.conformal_calibrator = conformal_calibrator
+        self.escalate_on_failed_verification = escalate_on_failed_verification
 
     async def get_spend(self) -> tuple[float, float]:
         """Return ``(daily_spend_usd, monthly_spend_usd)`` for the current UTC period."""
@@ -282,6 +294,108 @@ class HybridCascadeRouter:
         verified, unverified = _verify_citations(resp.text, chunks)
         return resp, verified, unverified
 
+    async def _try_cloud_escalation(
+        self,
+        query: str,
+        retrieval: RetrievalResponse,
+        *,
+        extra_sensitive_terms: Sequence[str],
+        max_leakage_risk: float,
+        session_id: str | None,
+    ) -> tuple[RouteTarget, PrivacyMode, LLMResponse, str, list[str], list[str]] | str:
+        """Attempt split-trust or standard cloud synthesis.
+
+        Returns a result tuple on cloud success, or a fallback reason string
+        (``"leakage_gate_abort"`` / ``"cloud_error"``) when the caller must stay local.
+        """
+        if retrieval.contains_confidential and self.config.routing.split_trust_pseudonymization:
+            bundle = self.split_trust.pseudonymize(
+                query,
+                retrieval.chunks,
+                retrieval.graph_entities,
+                extra_sensitive_terms=extra_sensitive_terms,
+                session_id=session_id,
+            )
+            gate = self.split_trust.evaluate_leakage_gate(
+                bundle,
+                max_risk_score=max_leakage_risk,
+                edges=retrieval.graph_edges,
+            )
+            if not gate.passed:
+                logger.warning(
+                    "Leakage gate aborted cloud escalation (risk=%.3f > %.3f, reasons=%s)",
+                    gate.risk_score,
+                    max_leakage_risk,
+                    gate.reasons,
+                )
+                return "leakage_gate_abort"
+
+            outbound = bundle.outbound_text()
+            if bundle.pseudonymized_query in outbound:
+                pseudonymized_prompt = outbound
+            else:
+                pseudonymized_prompt = (
+                    f"Question: {bundle.pseudonymized_query}\n\nContext:\n{outbound}"
+                )
+            try:
+                llm_resp = await self.cloud_client.generate(
+                    _SPLIT_TRUST_SYSTEM_PROMPT,
+                    pseudonymized_prompt,
+                )
+            except (LocalOnlyEgressError, LeakageGateAbortError):
+                raise
+            except (LLMTransientError, httpx.HTTPError, RuntimeError) as exc:
+                logger.warning(
+                    "Split-trust cloud call failed (%s); falling back to local client",
+                    exc,
+                )
+                return "cloud_error"
+
+            rehydrated = self.split_trust.rehydrate_and_verify(llm_resp.text, bundle)
+            return (
+                "split_trust_cloud",
+                "split_trust",
+                llm_resp,
+                rehydrated.answer,
+                list(rehydrated.verified_citations),
+                list(rehydrated.unverified_citations),
+            )
+
+        # Standard cloud escalation: hard local-only assertion + secret scrubbing.
+        assert_no_local_only_chunks(retrieval.chunks)
+        scrubbed_query = scrub_secrets(query).scrubbed_text
+        cloud_user_prompt = _build_scrubbed_cloud_user_prompt(
+            scrubbed_query,
+            retrieval.chunks,
+        )
+        try:
+            llm_resp = await self.cloud_client.generate(
+                _CLOUD_SYSTEM_PROMPT,
+                cloud_user_prompt,
+            )
+        except (LocalOnlyEgressError, LeakageGateAbortError):
+            raise
+        except (LLMTransientError, httpx.HTTPError, RuntimeError) as exc:
+            logger.warning(
+                "Cloud synthesis failed (%s); falling back to local client",
+                exc,
+            )
+            return "cloud_error"
+
+        answer_text = llm_resp.text
+        verified_citations, unverified_citations = _verify_citations(
+            answer_text,
+            retrieval.chunks,
+        )
+        return (
+            "cloud",
+            "standard",
+            llm_resp,
+            answer_text,
+            verified_citations,
+            unverified_citations,
+        )
+
     async def synthesize(
         self,
         query: str,
@@ -294,6 +408,7 @@ class HybridCascadeRouter:
         session_id: str | None = None,
         filters: dict[str, Any] | None = None,
         as_of: str | None = None,
+        escalate_on_failed_verification: bool | None = None,
     ) -> RoutedAnswer:
         """Synthesize a cited answer via cache, local LLM, or privacy-gated cloud LLM."""
         start_ns = time.perf_counter_ns()
@@ -327,6 +442,11 @@ class HybridCascadeRouter:
                 unverified = [str(item) for item in payload.get("unverified_citations", [])]
                 raw_fallback = payload.get("fallback_reason")
                 cached_fallback_reason = str(raw_fallback) if raw_fallback is not None else None
+                cached_support_ratio = float(payload.get("claim_support_ratio", 1.0))
+                raw_eff_threshold = payload.get("effective_threshold")
+                cached_effective_threshold = (
+                    float(raw_eff_threshold) if raw_eff_threshold is not None else None
+                )
 
                 await self.record_telemetry(
                     operation="synthesize",
@@ -354,20 +474,30 @@ class HybridCascadeRouter:
                     unverified_citations=unverified,
                     fallback_reason=cached_fallback_reason,
                     total_latency_ms=elapsed_ms,
+                    claim_support_ratio=cached_support_ratio,
+                    effective_threshold=cached_effective_threshold,
                 )
 
-        # 2. Calibrated uncertainty score.
+        # 2. Calibrated uncertainty score and conformal escalation threshold.
         uncertainty = compute_uncertainty_score(
             rrf_entropy=retrieval.rrf_entropy,
             rerank_margin=retrieval.rerank_margin,
             graph_hops_used=retrieval.graph_hops_used,
             chunk_count=len(retrieval.chunks),
         )
+        base_threshold = self.config.routing.uncertainty_escalation_threshold
+        if self.conformal_calibrator is not None:
+            effective_threshold = await self.conformal_calibrator.get_calibrated_threshold(
+                base_threshold
+            )
+        else:
+            effective_threshold = base_threshold
 
         # 3. Route selection and synthesis execution.
         route_target: RouteTarget = "local"
         privacy_mode: PrivacyMode = "standard"
         fallback_reason: str | None = None
+        claim_support_ratio = 1.0
         llm_resp: LLMResponse
         answer_text: str
         verified_citations: list[str]
@@ -379,7 +509,7 @@ class HybridCascadeRouter:
             or task_type == "single_block_qa"
         )
         low_uncertainty_local = (
-            uncertainty <= self.config.routing.uncertainty_escalation_threshold
+            uncertainty <= effective_threshold
             and retrieval.graph_hops_used < 2
             and task_type != "contradiction"
         )
@@ -426,111 +556,114 @@ class HybridCascadeRouter:
                     retrieval.chunks,
                 )
                 answer_text = llm_resp.text
-            elif (
-                retrieval.contains_confidential
-                and self.config.routing.split_trust_pseudonymization
-            ):
-                bundle = self.split_trust.pseudonymize(
+            else:
+                cloud_result = await self._try_cloud_escalation(
                     query,
-                    retrieval.chunks,
-                    retrieval.graph_entities,
+                    retrieval,
                     extra_sensitive_terms=extra_sensitive_terms,
+                    max_leakage_risk=max_leakage_risk,
                     session_id=session_id,
                 )
-                gate = self.split_trust.evaluate_leakage_gate(
-                    bundle,
-                    max_risk_score=max_leakage_risk,
-                    edges=retrieval.graph_edges,
-                )
-                if not gate.passed:
-                    logger.warning(
-                        "Leakage gate aborted cloud escalation (risk=%.3f > %.3f, reasons=%s)",
-                        gate.risk_score,
-                        max_leakage_risk,
-                        gate.reasons,
-                    )
+                if isinstance(cloud_result, str):
+                    fallback_reason = cloud_result
                     route_target = "local"
-                    privacy_mode = "local_only"
-                    fallback_reason = "leakage_gate_abort"
+                    if fallback_reason == "leakage_gate_abort":
+                        privacy_mode = "local_only"
+                    elif retrieval.contains_confidential and (
+                        self.config.routing.split_trust_pseudonymization
+                    ):
+                        privacy_mode = "split_trust"
+                    else:
+                        privacy_mode = "standard"
                     llm_resp, verified_citations, unverified_citations = await self._run_local(
                         query,
                         retrieval.chunks,
                     )
                     answer_text = llm_resp.text
                 else:
-                    outbound = bundle.outbound_text()
-                    if bundle.pseudonymized_query in outbound:
-                        pseudonymized_prompt = outbound
-                    else:
-                        pseudonymized_prompt = (
-                            f"Question: {bundle.pseudonymized_query}\n\nContext:\n{outbound}"
-                        )
-                    try:
-                        llm_resp = await self.cloud_client.generate(
-                            _SPLIT_TRUST_SYSTEM_PROMPT,
-                            pseudonymized_prompt,
-                        )
-                    except (LocalOnlyEgressError, LeakageGateAbortError):
-                        raise
-                    except (LLMTransientError, httpx.HTTPError, RuntimeError) as exc:
-                        logger.warning(
-                            "Split-trust cloud call failed (%s); falling back to local client",
-                            exc,
-                        )
-                        route_target = "local"
-                        privacy_mode = "split_trust"
-                        fallback_reason = "cloud_error"
-                        llm_resp, verified_citations, unverified_citations = await self._run_local(
+                    (
+                        route_target,
+                        privacy_mode,
+                        llm_resp,
+                        answer_text,
+                        verified_citations,
+                        unverified_citations,
+                    ) = cloud_result
+
+        # 3b. Verify local answers, record conformal calibration samples, and self-correct.
+        if route_target == "local" and self.claim_verifier is not None:
+            report = self.claim_verifier.verify(query, answer_text, retrieval.chunks)
+            claim_support_ratio = report.claim_support_ratio
+            if self.conformal_calibrator is not None:
+                await self.conformal_calibrator.record_sample(
+                    uncertainty_score=uncertainty,
+                    nonconformity_score=report.nonconformity_score,
+                    route_target="local",
+                )
+
+            escalate_flag = (
+                escalate_on_failed_verification
+                if escalate_on_failed_verification is not None
+                else self.escalate_on_failed_verification
+            )
+            can_escalate = (
+                escalate_flag
+                and report.needs_escalation
+                and not retrieval.contains_local_only
+                and not self.config.daemon.offline_only
+                and fallback_reason is None
+            )
+            escalated = False
+            if can_escalate:
+                daily_spend, monthly_spend = await self.get_spend()
+                within_budget = (
+                    daily_spend < self.config.routing.daily_budget_usd
+                    and monthly_spend < self.config.routing.monthly_budget_usd
+                )
+                if within_budget:
+                    cloud_result = await self._try_cloud_escalation(
+                        query,
+                        retrieval,
+                        extra_sensitive_terms=extra_sensitive_terms,
+                        max_leakage_risk=max_leakage_risk,
+                        session_id=session_id,
+                    )
+                    if not isinstance(cloud_result, str):
+                        (
+                            route_target,
+                            privacy_mode,
+                            llm_resp,
+                            escalated_answer,
+                            esc_verified,
+                            esc_unverified,
+                        ) = cloud_result
+                        fallback_reason = "verifier_escalated"
+                        esc_report = self.claim_verifier.verify(
                             query,
+                            escalated_answer,
                             retrieval.chunks,
                         )
-                        answer_text = llm_resp.text
-                    else:
-                        rehydrated = self.split_trust.rehydrate_and_verify(
-                            llm_resp.text,
-                            bundle,
+                        claim_support_ratio = esc_report.claim_support_ratio
+                        answer_text = esc_report.cleaned_answer
+                        verified_citations = list(
+                            dict.fromkeys([*esc_verified, *esc_report.verified_citations])
                         )
-                        route_target = "split_trust_cloud"
-                        privacy_mode = "split_trust"
-                        answer_text = rehydrated.answer
-                        verified_citations = list(rehydrated.verified_citations)
-                        unverified_citations = list(rehydrated.unverified_citations)
-            else:
-                # Standard cloud escalation: hard local-only assertion + secret scrubbing.
-                assert_no_local_only_chunks(retrieval.chunks)
-                scrubbed_query = scrub_secrets(query).scrubbed_text
-                cloud_user_prompt = _build_scrubbed_cloud_user_prompt(
-                    scrubbed_query,
-                    retrieval.chunks,
+                        unverified_citations = list(
+                            dict.fromkeys([*esc_unverified, *esc_report.stripped_citations])
+                        )
+                        escalated = True
+                    elif cloud_result == "leakage_gate_abort":
+                        privacy_mode = "local_only"
+                        fallback_reason = cloud_result
+                    else:
+                        fallback_reason = cloud_result
+
+            if not escalated:
+                answer_text = report.cleaned_answer
+                verified_citations = list(report.verified_citations)
+                unverified_citations = list(
+                    dict.fromkeys([*unverified_citations, *report.stripped_citations])
                 )
-                try:
-                    llm_resp = await self.cloud_client.generate(
-                        _CLOUD_SYSTEM_PROMPT,
-                        cloud_user_prompt,
-                    )
-                except (LocalOnlyEgressError, LeakageGateAbortError):
-                    raise
-                except (LLMTransientError, httpx.HTTPError, RuntimeError) as exc:
-                    logger.warning(
-                        "Cloud synthesis failed (%s); falling back to local client",
-                        exc,
-                    )
-                    route_target = "local"
-                    privacy_mode = "standard"
-                    fallback_reason = "cloud_error"
-                    llm_resp, verified_citations, unverified_citations = await self._run_local(
-                        query,
-                        retrieval.chunks,
-                    )
-                    answer_text = llm_resp.text
-                else:
-                    route_target = "cloud"
-                    privacy_mode = "standard"
-                    answer_text = llm_resp.text
-                    verified_citations, unverified_citations = _verify_citations(
-                        answer_text,
-                        retrieval.chunks,
-                    )
 
         elapsed_ms = (time.perf_counter_ns() - start_ns) / 1_000_000.0
         est_cost = 0.0 if route_target == "local" else llm_resp.est_cost_usd
@@ -562,6 +695,8 @@ class HybridCascadeRouter:
             unverified_citations=unverified_citations,
             fallback_reason=fallback_reason,
             total_latency_ms=elapsed_ms,
+            claim_support_ratio=claim_support_ratio,
+            effective_threshold=effective_threshold,
         )
 
         # 5. Store in epoch-safe semantic cache.
@@ -575,6 +710,8 @@ class HybridCascadeRouter:
                 "verified_citations": routed.verified_citations,
                 "unverified_citations": routed.unverified_citations,
                 "fallback_reason": routed.fallback_reason,
+                "claim_support_ratio": routed.claim_support_ratio,
+                "effective_threshold": routed.effective_threshold,
             }
             privacy_level = (
                 "local_only"

@@ -42,7 +42,9 @@ from daemon.retrieval.hybrid import HybridRetriever
 from daemon.retrieval.pipeline import HybridRetrievalPipeline
 from daemon.retrieval.reranker import LocalReranker
 from daemon.routing.cache import EpochSafeSemanticCache
+from daemon.routing.conformal import ConformalCalibrator
 from daemon.routing.router import HybridCascadeRouter
+from daemon.routing.verifier import ClaimVerifier
 from daemon.storage.db import DatabaseManager
 from daemon.telemetry.tracing import KestrelTracer, configure_tracer
 
@@ -334,12 +336,16 @@ def create_app(
                 sim_threshold=cfg.routing.semantic_cache_threshold,
                 invalidation_sim=cfg.routing.semantic_cache_invalidation_sim,
             )
+            conformal_calibrator = ConformalCalibrator(db=db)
+            claim_verifier = ClaimVerifier()
             cascade_router = HybridCascadeRouter(
                 config=cfg,
                 db=db,
                 embedder=active_embedder,
                 cache=semantic_cache,
                 event_bus=event_bus,
+                claim_verifier=claim_verifier,
+                conformal_calibrator=conformal_calibrator,
             )
             diff_applier = SandboxedDiffApplier(
                 db=db,

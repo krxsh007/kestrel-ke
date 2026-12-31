@@ -9,6 +9,11 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
 from daemon.retrieval.graph import GraphEdge, GraphEntity, KnowledgeGraph
+from daemon.retrieval.planner import (
+    QueryPlanner,
+    compute_retrieval_coverage,
+    fuse_subquery_chunks,
+)
 
 if TYPE_CHECKING:
     from daemon.config import EngineConfig
@@ -127,6 +132,9 @@ class HybridRetrievalPipeline:
         query_active_event: asyncio.Event | None = None,
         community_engine: CommunityEngine | None = None,
         use_tppr: bool = True,
+        planner: QueryPlanner | None = None,
+        enable_planner: bool = True,
+        crag_min_coverage: float = 0.30,
     ) -> None:
         self._db = db
         self._embedder = embedder
@@ -137,6 +145,14 @@ class HybridRetrievalPipeline:
         self._query_active_event = query_active_event
         self._community_engine = community_engine
         self._use_tppr = use_tppr
+        self._planner = planner
+        self._enable_planner = enable_planner
+        self._crag_min_coverage = crag_min_coverage
+
+    def _get_planner(self) -> QueryPlanner:
+        if self._planner is None:
+            self._planner = QueryPlanner()
+        return self._planner
 
     def _get_community_engine(self) -> CommunityEngine:
         if self._community_engine is None:
@@ -398,6 +414,205 @@ class HybridRetrievalPipeline:
             )
         return expanded
 
+    async def _search_single(
+        self,
+        query: str,
+        *,
+        mode: RetrievalMode,
+        k: int,
+        hops: int,
+        filters: dict[str, Any] | None,
+        as_of: str | None,
+    ) -> tuple[
+        list[RetrievedChunk],
+        list[GraphEntity],
+        list[GraphEdge],
+        float,
+        float,
+        int,
+    ]:
+        # Stage 1: First-stage BM25 + vector RRF retrieval.
+        stage1_mode: Literal["hybrid", "lexical"] = (
+            "lexical" if mode == "lexical" else "hybrid"
+        )
+        stage1 = await self._hybrid_retriever.search(
+            query,
+            mode=stage1_mode,
+            top_n=self._config.retrieval.rerank_top_n,
+            filters=filters,
+            as_of=as_of,
+        )
+
+        # Stage 2: Local cross-encoder reranking.
+        rerank_margin = 0.0
+        chunks: list[RetrievedChunk] = []
+        if stage1.candidates:
+            stage2 = await self._reranker.arerank(
+                query,
+                stage1.candidates,
+                top_k=k,
+            )
+            rerank_margin = stage2.top1_top2_margin
+            for reranked in stage2.candidates:
+                cand = reranked.candidate
+                is_superseded = self._is_block_superseded(
+                    cand.block_id,
+                    as_of=as_of,
+                )
+                chunks.append(
+                    RetrievedChunk(
+                        block_id=cand.block_id,
+                        doc_id=cand.doc_id,
+                        file_path=cand.file_path,
+                        heading_path=cand.heading_path,
+                        citation=f"{cand.file_path}#{cand.heading_path}",
+                        content=_with_superseded_prefix(
+                            cand.content,
+                            is_superseded,
+                        ),
+                        block_hash=cand.block_hash,
+                        score=float(reranked.rerank_score),
+                        source="hybrid",
+                        privacy_level=cand.privacy_level,
+                        is_local_only=cand.is_local_only,
+                        doc_timestamp=cand.doc_timestamp,
+                        is_superseded=is_superseded,
+                    )
+                )
+
+        # Stage 3: Bi-temporal graph expansion.
+        graph_entities: list[GraphEntity] = []
+        graph_edges: list[GraphEdge] = []
+        graph_hops_used = 0
+
+        if mode in ("hybrid", "graph") and hops > 0:
+            existing_block_ids = {c.block_id for c in chunks}
+            ranked_candidates: list[tuple[str, float]] = []
+            tppr_result: (
+                tuple[list[GraphEntity], list[GraphEdge], list[tuple[str, float]], int] | None
+            ) = None
+
+            if self._use_tppr and hasattr(self._graph, "traverse_tppr"):
+                seed_weights = self._build_seed_weights(query, chunks)
+                tppr_result = self._expand_with_tppr(
+                    seed_weights,
+                    hops=hops,
+                    existing_block_ids=existing_block_ids,
+                    as_of=as_of,
+                )
+
+            if tppr_result is not None:
+                graph_entities, graph_edges, ranked_candidates, graph_hops_used = tppr_result
+            else:
+                seed_ids: list[str] = []
+                seen_seeds: set[str] = set()
+                for eid in self._graph.entities_for_blocks([c.block_id for c in chunks]):
+                    if eid not in seen_seeds:
+                        seen_seeds.add(eid)
+                        seed_ids.append(eid)
+                for eid in self._graph.match_entities_in_text(query):
+                    if eid not in seen_seeds:
+                        seen_seeds.add(eid)
+                        seed_ids.append(eid)
+
+                merged_entities: dict[str, GraphEntity] = {}
+                merged_edges: dict[str, GraphEdge] = {}
+                block_stats: dict[str, tuple[bool, float, float]] = {}
+
+                for seed_id in seed_ids:
+                    traversal = self._graph.traverse_entity(
+                        seed_id,
+                        hops=hops,
+                        active_only=True,
+                        as_of=as_of,
+                    )
+                    graph_hops_used = max(graph_hops_used, traversal.hops_used)
+                    for entity in traversal.entities:
+                        merged_entities.setdefault(entity.entity_id, entity)
+                    for edge in traversal.edges:
+                        merged_edges.setdefault(edge.edge_id, edge)
+                        if edge.source_block_id in existing_block_ids:
+                            continue
+                        is_active = self._graph.is_edge_active(edge, as_of=as_of)
+                        prev = block_stats.get(edge.source_block_id)
+                        candidate_stat = (is_active, edge.authority_weight, edge.weight)
+                        if prev is None or (
+                            int(candidate_stat[0]),
+                            candidate_stat[1],
+                            candidate_stat[2],
+                        ) > (int(prev[0]), prev[1], prev[2]):
+                            block_stats[edge.source_block_id] = candidate_stat
+
+                graph_entities = list(merged_entities.values())
+                graph_edges = sorted(
+                    merged_edges.values(),
+                    key=lambda e: (
+                        not self._graph.is_edge_active(e, as_of=as_of),
+                        -e.authority_weight,
+                        -e.weight,
+                        e.edge_id,
+                    ),
+                )
+
+                prioritized_blocks = sorted(
+                    block_stats.items(),
+                    key=lambda item: (
+                        not item[1][0],
+                        -item[1][1],
+                        -item[1][2],
+                        item[0],
+                    ),
+                )
+                ranked_candidates = [
+                    (block_id, float(auth * weight))
+                    for block_id, (_active, auth, weight) in prioritized_blocks
+                ]
+
+            extra_chunks = await self._fetch_expansion_blocks(
+                ranked_candidates,
+                max_extra=max(3, k),
+                filters=filters,
+                as_of=as_of,
+            )
+            chunks.extend(extra_chunks)
+
+        return (
+            chunks,
+            graph_entities,
+            graph_edges,
+            stage1.rrf_entropy,
+            rerank_margin,
+            graph_hops_used,
+        )
+
+    def _merge_graph_context(
+        self,
+        entity_lists: Sequence[Sequence[GraphEntity]],
+        edge_lists: Sequence[Sequence[GraphEdge]],
+        *,
+        as_of: str | None,
+    ) -> tuple[list[GraphEntity], list[GraphEdge]]:
+        merged_entities: dict[str, GraphEntity] = {}
+        for entities in entity_lists:
+            for entity in entities:
+                merged_entities.setdefault(entity.entity_id, entity)
+
+        merged_edges: dict[str, GraphEdge] = {}
+        for edges in edge_lists:
+            for edge in edges:
+                merged_edges.setdefault(edge.edge_id, edge)
+
+        sorted_edges = sorted(
+            merged_edges.values(),
+            key=lambda e: (
+                not self._graph.is_edge_active(e, as_of=as_of),
+                -e.authority_weight,
+                -e.weight,
+                e.edge_id,
+            ),
+        )
+        return list(merged_entities.values()), sorted_edges
+
     async def search(
         self,
         query: str,
@@ -505,150 +720,126 @@ class HybridRetrievalPipeline:
                     elapsed_ms=elapsed_ms,
                 )
 
-            # Stage 1: First-stage BM25 + vector RRF retrieval.
-            stage1_mode: Literal["hybrid", "lexical"] = (
-                "lexical" if mode == "lexical" else "hybrid"
-            )
-            stage1 = await self._hybrid_retriever.search(
-                query,
-                mode=stage1_mode,
-                top_n=self._config.retrieval.rerank_top_n,
-                filters=filters,
-                as_of=as_of,
-            )
+            if mode == "hybrid":
+                matched_names: list[str] = []
+                for eid in self._graph.match_entities_in_text(query):
+                    ent = self._graph.get_entity(eid)
+                    if ent is not None:
+                        matched_names.append(ent.canonical_name)
 
-            # Stage 2: Local cross-encoder reranking.
-            rerank_margin = 0.0
-            chunks: list[RetrievedChunk] = []
-            if stage1.candidates:
-                stage2 = await self._reranker.arerank(
-                    query,
-                    stage1.candidates,
-                    top_k=k,
-                )
-                rerank_margin = stage2.top1_top2_margin
-                for reranked in stage2.candidates:
-                    cand = reranked.candidate
-                    is_superseded = self._is_block_superseded(
-                        cand.block_id,
-                        as_of=as_of,
+                sub_queries: tuple[str, ...] = (query,)
+                if self._enable_planner:
+                    plan = self._get_planner().plan(
+                        query,
+                        matched_entity_names=matched_names,
                     )
-                    chunks.append(
-                        RetrievedChunk(
-                            block_id=cand.block_id,
-                            doc_id=cand.doc_id,
-                            file_path=cand.file_path,
-                            heading_path=cand.heading_path,
-                            citation=f"{cand.file_path}#{cand.heading_path}",
-                            content=_with_superseded_prefix(
-                                cand.content,
-                                is_superseded,
-                            ),
-                            block_hash=cand.block_hash,
-                            score=float(reranked.rerank_score),
-                            source="hybrid",
-                            privacy_level=cand.privacy_level,
-                            is_local_only=cand.is_local_only,
-                            doc_timestamp=cand.doc_timestamp,
-                            is_superseded=is_superseded,
+                    sub_queries = plan.sub_queries
+
+                if len(sub_queries) > 1:
+                    sub_results = await asyncio.gather(
+                        *(
+                            self._search_single(
+                                sub_q,
+                                mode=mode,
+                                k=k,
+                                hops=hops,
+                                filters=filters,
+                                as_of=as_of,
+                            )
+                            for sub_q in sub_queries
                         )
                     )
-
-            # Stage 3: Bi-temporal graph expansion.
-            graph_entities: list[GraphEntity] = []
-            graph_edges: list[GraphEdge] = []
-            graph_hops_used = 0
-
-            if mode in ("hybrid", "graph") and hops > 0:
-                existing_block_ids = {c.block_id for c in chunks}
-                ranked_candidates: list[tuple[str, float]] = []
-                tppr_result: (
-                    tuple[list[GraphEntity], list[GraphEdge], list[tuple[str, float]], int] | None
-                ) = None
-
-                if self._use_tppr and hasattr(self._graph, "traverse_tppr"):
-                    seed_weights = self._build_seed_weights(query, chunks)
-                    tppr_result = self._expand_with_tppr(
-                        seed_weights,
+                    chunks = fuse_subquery_chunks(
+                        [res[0] for res in sub_results],
+                        top_k=k + max(3, k),
+                    )
+                    graph_entities, graph_edges = self._merge_graph_context(
+                        [res[1] for res in sub_results],
+                        [res[2] for res in sub_results],
+                        as_of=as_of,
+                    )
+                    count = float(len(sub_results))
+                    rrf_entropy = sum(res[3] for res in sub_results) / count
+                    rerank_margin = sum(res[4] for res in sub_results) / count
+                    graph_hops_used = max(res[5] for res in sub_results)
+                else:
+                    (
+                        chunks,
+                        graph_entities,
+                        graph_edges,
+                        rrf_entropy,
+                        rerank_margin,
+                        graph_hops_used,
+                    ) = await self._search_single(
+                        query,
+                        mode=mode,
+                        k=k,
                         hops=hops,
-                        existing_block_ids=existing_block_ids,
+                        filters=filters,
                         as_of=as_of,
                     )
 
-                if tppr_result is not None:
-                    graph_entities, graph_edges, ranked_candidates, graph_hops_used = tppr_result
-                else:
-                    seed_ids: list[str] = []
-                    seen_seeds: set[str] = set()
-                    for eid in self._graph.entities_for_blocks([c.block_id for c in chunks]):
-                        if eid not in seen_seeds:
-                            seen_seeds.add(eid)
-                            seed_ids.append(eid)
-                    for eid in self._graph.match_entities_in_text(query):
-                        if eid not in seen_seeds:
-                            seen_seeds.add(eid)
-                            seed_ids.append(eid)
+                # Corrective RAG (CRAG) Retry when coverage is below threshold.
+                coverage = compute_retrieval_coverage(query, chunks)
+                if coverage < self._crag_min_coverage and hops < 3:
+                    retry_hops = min(3, hops + 1)
+                    broadened_res, lexical_res = await asyncio.gather(
+                        self._search_single(
+                            query,
+                            mode="hybrid",
+                            k=k,
+                            hops=retry_hops,
+                            filters=filters,
+                            as_of=as_of,
+                        ),
+                        self._search_single(
+                            query,
+                            mode="lexical",
+                            k=k,
+                            hops=0,
+                            filters=filters,
+                            as_of=as_of,
+                        ),
+                    )
+                    existing_ids = {c.block_id for c in chunks}
+                    added_any = False
+                    best_coverage = coverage
+                    for candidate in [*broadened_res[0], *lexical_res[0]]:
+                        if candidate.block_id in existing_ids:
+                            continue
+                        trial_coverage = compute_retrieval_coverage(
+                            query,
+                            [*chunks, candidate],
+                        )
+                        if trial_coverage > best_coverage:
+                            chunks.append(candidate)
+                            existing_ids.add(candidate.block_id)
+                            best_coverage = trial_coverage
+                            added_any = True
 
-                    merged_entities: dict[str, GraphEntity] = {}
-                    merged_edges: dict[str, GraphEdge] = {}
-                    block_stats: dict[str, tuple[bool, float, float]] = {}
-
-                    for seed_id in seed_ids:
-                        traversal = self._graph.traverse_entity(
-                            seed_id,
-                            hops=hops,
-                            active_only=True,
+                    if added_any:
+                        graph_entities, graph_edges = self._merge_graph_context(
+                            [graph_entities, broadened_res[1]],
+                            [graph_edges, broadened_res[2]],
                             as_of=as_of,
                         )
-                        graph_hops_used = max(graph_hops_used, traversal.hops_used)
-                        for entity in traversal.entities:
-                            merged_entities.setdefault(entity.entity_id, entity)
-                        for edge in traversal.edges:
-                            merged_edges.setdefault(edge.edge_id, edge)
-                            if edge.source_block_id in existing_block_ids:
-                                continue
-                            is_active = self._graph.is_edge_active(edge, as_of=as_of)
-                            prev = block_stats.get(edge.source_block_id)
-                            candidate_stat = (is_active, edge.authority_weight, edge.weight)
-                            if prev is None or (
-                                int(candidate_stat[0]),
-                                candidate_stat[1],
-                                candidate_stat[2],
-                            ) > (int(prev[0]), prev[1], prev[2]):
-                                block_stats[edge.source_block_id] = candidate_stat
-
-                    graph_entities = list(merged_entities.values())
-                    graph_edges = sorted(
-                        merged_edges.values(),
-                        key=lambda e: (
-                            not self._graph.is_edge_active(e, as_of=as_of),
-                            -e.authority_weight,
-                            -e.weight,
-                            e.edge_id,
-                        ),
-                    )
-
-                    prioritized_blocks = sorted(
-                        block_stats.items(),
-                        key=lambda item: (
-                            not item[1][0],
-                            -item[1][1],
-                            -item[1][2],
-                            item[0],
-                        ),
-                    )
-                    ranked_candidates = [
-                        (block_id, float(auth * weight))
-                        for block_id, (_active, auth, weight) in prioritized_blocks
-                    ]
-
-                extra_chunks = await self._fetch_expansion_blocks(
-                    ranked_candidates,
-                    max_extra=max(3, k),
+                        graph_hops_used = max(graph_hops_used, broadened_res[5])
+            else:
+                (
+                    chunks,
+                    graph_entities,
+                    graph_edges,
+                    rrf_entropy,
+                    rerank_margin,
+                    graph_hops_used,
+                ) = await self._search_single(
+                    query,
+                    mode=mode,
+                    k=k,
+                    hops=hops,
                     filters=filters,
                     as_of=as_of,
                 )
-                chunks.extend(extra_chunks)
 
             contains_local_only = any(c.is_local_only for c in chunks)
             contains_confidential = any(c.privacy_level == "confidential" for c in chunks)
@@ -660,7 +851,7 @@ class HybridRetrievalPipeline:
                 chunks=chunks,
                 graph_entities=graph_entities,
                 graph_edges=graph_edges,
-                rrf_entropy=stage1.rrf_entropy,
+                rrf_entropy=rrf_entropy,
                 rerank_margin=rerank_margin,
                 graph_hops_used=graph_hops_used,
                 contains_local_only=contains_local_only,

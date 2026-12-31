@@ -226,12 +226,12 @@
 ## Phase 10 (Stage 10): Corrective Multi-Query Decomposition (CRAG), Claim Verifier & Conformal Calibration
 
 ### Upgrades (`[Tradeoff Fix T-4]` + `[Patent / Paper IP]`)
-- [ ] Implement Multi-Query Planner & Corrective RAG loop (`daemon/retrieval/planner.py`): decomposes comparative (`X vs Y`), multi-entity, and temporal-evolution queries into parallel sub-queries with Sub-Query Coverage RRF, plus automatic corrective expansion retry when initial retrieval support is low.
-- [ ] Implement Sentence-Level Claim & Citation Entailment Verifier (`daemon/routing/verifier.py`): verifies generated claims and `[file#heading]` citations against retrieved chunks, stripping unsupported citations/claims or triggering corrective escalation.
-- [ ] Implement Online Conformal Uncertainty Calibrator (`daemon/routing/conformal.py`) backed by `conformal_calibration` in SQLite, dynamically calibrating `HybridCascadeRouter` escalation thresholds to bound local hallucination risk under budget constraints.
+- [x] Implement Multi-Query Planner & Corrective RAG loop (`daemon/retrieval/planner.py`): decomposes comparative (`X vs Y`), multi-entity, and temporal-evolution queries into parallel sub-queries with Sub-Query Coverage RRF, plus automatic corrective expansion retry when initial retrieval support is low.
+- [x] Implement Sentence-Level Claim & Citation Entailment Verifier (`daemon/routing/verifier.py`): verifies generated claims and `[file#heading]` citations against retrieved chunks, stripping unsupported citations/claims or triggering corrective escalation.
+- [x] Implement Online Conformal Uncertainty Calibrator (`daemon/routing/conformal.py`) backed by `conformal_calibration` in SQLite, dynamically calibrating `HybridCascadeRouter` escalation thresholds to bound local hallucination risk under budget constraints.
 
 ### Exit Criteria
-- [ ] Compound comparison queries (`API v1 vs API v2`) retrieve balanced top-K evidence for both sides; hallucinated local SLM claims/citations are flagged by `ClaimVerifier` and escalated/cleaned; conformal quantile adapts deterministically to recorded nonconformity scores.
+- [x] Compound comparison queries (`API v1 vs API v2`) retrieve balanced top-K evidence for both sides; hallucinated local SLM claims/citations are flagged by `ClaimVerifier` and escalated/cleaned; conformal quantile adapts deterministically to recorded nonconformity scores.
 
 ---
 
