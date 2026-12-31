@@ -225,12 +225,12 @@ def create_mcp_server(runtime: KestrelMCPRuntime) -> MCPServer:
     @server.tool()
     async def search_knowledge(
         query: str,
-        mode: Literal["hybrid", "graph", "lexical"] = "hybrid",
+        mode: Literal["hybrid", "graph", "lexical", "global"] = "hybrid",
         top_k: int = 6,
         filters: dict[str, Any] | None = None,
         as_of: str | None = None,
     ) -> dict[str, Any]:
-        """Run hybrid, graph, or lexical search over the indexed knowledge base."""
+        """Run hybrid, graph, lexical, or global community search over the knowledge base."""
         result = await runtime.pipeline.search(
             query,
             mode=mode,

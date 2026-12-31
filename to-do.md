@@ -187,13 +187,13 @@
 ## Phase 7 (Stage 7): Bi-Temporal Personalized PageRank (T-PPR), Incremental Graph, Trie Matcher & Global Communities
 
 ### Upgrades (`[Tradeoff Fix T-1]` + `[Patent / Paper IP]`)
-- [ ] Add SQLite migration `002_v2_extensions.sql` (`graph_communities`, `code_symbols`, `conformal_calibration`, plus `scope_key`/`privacy_level`/`last_accessed_at` support for `semantic_cache` via migration runner in `daemon/storage/db.py`).
-- [ ] Implement $O(|Q|)$ token-trie / automaton entity matcher (`daemon/retrieval/entity_trie.py`) and incremental delta graph updates (`apply_block_delta`) in `daemon/retrieval/graph.py`.
-- [ ] Implement **Bi-Temporal Personalized PageRank (T-PPR)** (`traverse_tppr` in `daemon/retrieval/graph.py`) with hub-degree damping ($1/\sqrt{\deg}$), relation conductance weights, authority weights, and recency decay, wired into `HybridRetrievalPipeline`.
-- [ ] Implement hierarchical graph community detection (modularity partitioning) + provenance-backed community summarizer (`daemon/retrieval/communities.py`) supporting `mode="global"` in `HybridRetrievalPipeline`, REST `POST /query`, and MCP `search_knowledge`.
+- [x] Add SQLite migration `002_v2_extensions.sql` (`graph_communities`, `code_symbols`, `conformal_calibration`, plus `scope_key`/`privacy_level`/`last_accessed_at` support for `semantic_cache` via migration runner in `daemon/storage/db.py`).
+- [x] Implement $O(|Q|)$ token-trie / automaton entity matcher (`daemon/retrieval/entity_trie.py`) and incremental delta graph updates (`apply_block_delta`) in `daemon/retrieval/graph.py`.
+- [x] Implement **Bi-Temporal Personalized PageRank (T-PPR)** (`traverse_tppr` in `daemon/retrieval/graph.py`) with hub-degree damping ($1/\sqrt{\deg}$), relation conductance weights, authority weights, and recency decay, wired into `HybridRetrievalPipeline`.
+- [x] Implement hierarchical graph community detection (modularity partitioning) + provenance-backed community summarizer (`daemon/retrieval/communities.py`) supporting `mode="global"` in `HybridRetrievalPipeline`, REST `POST /query`, and MCP `search_knowledge`.
 
 ### Exit Criteria
-- [ ] High-signal tests prove T-PPR ranks specific dependency paths strictly above noisy high-degree hub neighbors, incremental graph delta updates mutate NetworkX in `< 5 ms` without full reload, and `mode="global"` synthesizes cross-community summaries with provenance.
+- [x] High-signal tests prove T-PPR ranks specific dependency paths strictly above noisy high-degree hub neighbors, incremental graph delta updates mutate NetworkX in `< 5 ms` without full reload, and `mode="global"` synthesizes cross-community summaries with provenance.
 
 ---
 

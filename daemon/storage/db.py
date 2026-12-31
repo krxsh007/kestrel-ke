@@ -17,6 +17,20 @@ T = TypeVar("T")
 
 _MIGRATION_001_VERSION = "001_init"
 _MIGRATION_001_PATH = Path(__file__).resolve().parent / "migrations" / "001_init.sql"
+_MIGRATION_002_VERSION = "002_v2_extensions"
+_MIGRATION_002_PATH = (
+    Path(__file__).resolve().parent / "migrations" / "002_v2_extensions.sql"
+)
+_MIGRATIONS: tuple[tuple[str, Path], ...] = (
+    (_MIGRATION_001_VERSION, _MIGRATION_001_PATH),
+    (_MIGRATION_002_VERSION, _MIGRATION_002_PATH),
+)
+
+_SEMANTIC_CACHE_EXTRA_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("scope_key", "TEXT NOT NULL DEFAULT 'default'"),
+    ("privacy_level", "TEXT NOT NULL DEFAULT 'standard'"),
+    ("last_accessed_at", "TEXT"),
+)
 
 _COUNT_TABLES: tuple[str, ...] = (
     "documents",
@@ -25,6 +39,8 @@ _COUNT_TABLES: tuple[str, ...] = (
     "edges",
     "staged_diffs",
     "ingestion_errors",
+    "code_symbols",
+    "graph_communities",
 )
 
 
@@ -80,6 +96,18 @@ class DatabaseManager:
             raise RuntimeError("DatabaseManager is not initialized")
         return self._vector_store
 
+    @staticmethod
+    def _ensure_semantic_cache_columns(conn: sqlite3.Connection) -> None:
+        """Idempotently add v2 cache-scoping columns to ``semantic_cache``."""
+        existing = {
+            str(row["name"])
+            for row in conn.execute("PRAGMA table_info(semantic_cache)").fetchall()
+        }
+        with conn:
+            for column, column_ddl in _SEMANTIC_CACHE_EXTRA_COLUMNS:
+                if column not in existing:
+                    conn.execute(f"ALTER TABLE semantic_cache ADD COLUMN {column} {column_ddl}")
+
     async def initialize(self) -> None:
         """Open SQLite WAL connections, apply migrations, and start writer worker."""
         if self._conn is not None:
@@ -95,15 +123,17 @@ class DatabaseManager:
         conn.execute("PRAGMA busy_timeout=5000;")
         conn.execute("PRAGMA synchronous=NORMAL;")
 
-        migration_sql = _MIGRATION_001_PATH.read_text(encoding="utf-8")
-        conn.executescript(migration_sql)
-
         now = _utc_now_iso()
-        with conn:
-            conn.execute(
-                "INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (?, ?)",
-                (_MIGRATION_001_VERSION, now),
-            )
+        for version, migration_path in _MIGRATIONS:
+            migration_sql = migration_path.read_text(encoding="utf-8")
+            conn.executescript(migration_sql)
+            with conn:
+                conn.execute(
+                    "INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (?, ?)",
+                    (version, now),
+                )
+
+        self._ensure_semantic_cache_columns(conn)
 
         vector_store = VectorStore(
             conn,

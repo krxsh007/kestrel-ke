@@ -124,7 +124,7 @@ class QueryRequest(BaseModel):
     """Request payload for ``POST /query``."""
 
     query: str = Field(min_length=1)
-    mode: Literal["hybrid", "graph", "lexical"] = "hybrid"
+    mode: Literal["hybrid", "graph", "lexical", "global"] = "hybrid"
     top_k: int | None = Field(default=None, ge=1, le=50)
     synthesize: bool = False
     max_hops: int | None = Field(default=None, ge=0, le=5)

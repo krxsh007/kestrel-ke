@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import time
 from collections import deque
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 import networkx as nx
@@ -16,6 +18,22 @@ if TYPE_CHECKING:
     from daemon.storage.db import DatabaseManager
 
 _WHITESPACE_RE = re.compile(r"\s+")
+_TOKEN_RE = re.compile(r"[a-z0-9_]+")
+
+RELATION_CONDUCTANCE: dict[str, float] = {
+    "DEPENDS_ON": 1.0,
+    "IMPLEMENTS": 0.95,
+    "SUPERSEDES": 0.90,
+    "CALLS": 0.85,
+    "CONTRADICTS": 0.85,
+    "DECIDED_BY": 0.80,
+    "PART_OF": 0.70,
+    "DEFINED_IN": 0.65,
+    "REFERENCES": 0.50,
+}
+_DEFAULT_RELATION_CONDUCTANCE = 0.50
+_TPPR_INCOMING_FACTOR = 0.85
+_TPPR_CONVERGENCE_EPS = 1e-6
 
 
 @dataclass(frozen=True)
@@ -92,6 +110,17 @@ class BlastRadiusResult:
     llm_calls: int = 0
 
 
+@dataclass(frozen=True)
+class TPPRResult:
+    """Result of a bi-temporal Personalized PageRank traversal."""
+
+    ranked_entities: list[tuple[GraphEntity, float]]
+    ranked_blocks: list[tuple[str, float]]
+    edges: list[GraphEdge]
+    hops_used: int
+    elapsed_ms: float
+
+
 def _normalize_name(value: str) -> str:
     """Normalize an entity name or alias for case-insensitive lookup."""
     return _WHITESPACE_RE.sub(" ", value.strip().lower())
@@ -129,9 +158,153 @@ def _format_citation(file_path: str | None, heading_path: str | None) -> str | N
     return None
 
 
-def _compile_term_pattern(normalized_term: str) -> re.Pattern[str]:
-    """Compile a boundary-aware regex matching a normalized entity name in text."""
-    return re.compile(rf"(?<![a-z0-9_]){re.escape(normalized_term)}(?![a-z0-9_])")
+def _tokenize_text(value: str) -> tuple[str, ...]:
+    """Tokenize text into lowercase alphanumeric/underscore word tokens."""
+    return tuple(_TOKEN_RE.findall(value.lower()))
+
+
+def _parse_iso_datetime(value: str | None) -> datetime | None:
+    """Parse an ISO-8601 date or timestamp string into a UTC-aware datetime."""
+    if not value:
+        return None
+    raw = value.strip()
+    if not raw:
+        return None
+    if raw.endswith("Z"):
+        raw = raw[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=UTC)
+    return dt.astimezone(UTC)
+
+
+def _recency_decay(valid_from: str | None, *, reference_dt: datetime) -> float:
+    """Compute a smooth exponential recency decay factor in ``[0.35, 1.0]``."""
+    parsed = _parse_iso_datetime(valid_from)
+    if parsed is None:
+        return 1.0
+    age_days = max(0.0, (reference_dt - parsed).total_seconds() / 86_400.0)
+    return max(0.35, math.exp(-age_days / 730.0))
+
+
+class _TrieNode:
+    """A single node in the internal word-token prefix trie."""
+
+    __slots__ = ("children", "canonical_ids", "alias_ids")
+
+    def __init__(self) -> None:
+        self.children: dict[str, _TrieNode] = {}
+        self.canonical_ids: set[str] = set()
+        self.alias_ids: set[str] = set()
+
+
+class _TokenTrie:
+    """O(|Q|) word-token prefix trie with longest-match and incremental removal."""
+
+    def __init__(self) -> None:
+        self._root = _TrieNode()
+        self._entity_terms: dict[str, set[tuple[str, ...]]] = {}
+
+    def insert(self, term: str, entity_id: str, *, is_canonical: bool = True) -> None:
+        """Insert a term mapping to ``entity_id`` into the trie."""
+        tokens = _tokenize_text(term)
+        if not tokens:
+            return
+        node = self._root
+        for token in tokens:
+            nxt = node.children.get(token)
+            if nxt is None:
+                nxt = _TrieNode()
+                node.children[token] = nxt
+            node = nxt
+        if is_canonical:
+            node.canonical_ids.add(entity_id)
+            node.alias_ids.discard(entity_id)
+        elif entity_id not in node.canonical_ids:
+            node.alias_ids.add(entity_id)
+        self._entity_terms.setdefault(entity_id, set()).add(tokens)
+
+    def remove_entity(self, entity_id: str) -> None:
+        """Remove all terms associated with ``entity_id`` and prune empty branches."""
+        terms = self._entity_terms.pop(entity_id, None)
+        if not terms:
+            return
+        for tokens in terms:
+            path: list[tuple[_TrieNode, str, _TrieNode]] = []
+            node = self._root
+            missing = False
+            for token in tokens:
+                child = node.children.get(token)
+                if child is None:
+                    missing = True
+                    break
+                path.append((node, token, child))
+                node = child
+            if missing:
+                continue
+            node.canonical_ids.discard(entity_id)
+            node.alias_ids.discard(entity_id)
+            for parent, token, child in reversed(path):
+                if child.children or child.canonical_ids or child.alias_ids:
+                    break
+                del parent.children[token]
+
+    def best_entity_for_term(self, term: str) -> str | None:
+        """Return the highest-priority entity ID matching exact ``term`` tokens."""
+        tokens = _tokenize_text(term)
+        if not tokens:
+            return None
+        node = self._root
+        for token in tokens:
+            child = node.children.get(token)
+            if child is None:
+                return None
+            node = child
+        if node.canonical_ids:
+            return min(node.canonical_ids)
+        if node.alias_ids:
+            return min(node.alias_ids)
+        return None
+
+    def match_text(self, text: str) -> list[str]:
+        """Return entity IDs matching ``text`` via greedy longest-match in O(|Q|)."""
+        tokens = _TOKEN_RE.findall(text.lower())
+        if not tokens:
+            return []
+        matched: list[str] = []
+        seen: set[str] = set()
+        n = len(tokens)
+        i = 0
+        root = self._root
+        while i < n:
+            node = root
+            best_end = -1
+            best_ids: set[str] | None = None
+            j = i
+            while j < n:
+                nxt = node.children.get(tokens[j])
+                if nxt is None:
+                    break
+                node = nxt
+                if node.canonical_ids:
+                    best_end = j
+                    best_ids = node.canonical_ids
+                elif node.alias_ids:
+                    best_end = j
+                    best_ids = node.alias_ids
+                j += 1
+            if best_ids is not None and best_end >= i:
+                for eid in sorted(best_ids):
+                    if eid not in seen:
+                        seen.add(eid)
+                        matched.append(eid)
+                i = best_end + 1
+            else:
+                i += 1
+        return matched
 
 
 class KnowledgeGraph:
@@ -144,7 +317,7 @@ class KnowledgeGraph:
         self._name_to_entity_id: dict[str, str] = {}
         self._block_to_entities: dict[str, set[str]] = {}
         self._block_to_edges: dict[str, list[GraphEdge]] = {}
-        self._term_patterns: list[tuple[str, str, re.Pattern[str]]] = []
+        self._trie = _TokenTrie()
 
     async def load_from_db(self, db: DatabaseManager) -> None:
         """Load entities and bi-temporal edges from SQLite into memory."""
@@ -169,6 +342,7 @@ class KnowledgeGraph:
         name_to_entity_id: dict[str, str] = {}
         block_to_entities: dict[str, set[str]] = {}
         block_to_edges: dict[str, list[GraphEdge]] = {}
+        trie = _TokenTrie()
 
         for row in entity_rows:
             entity = GraphEntity(
@@ -187,11 +361,13 @@ class KnowledgeGraph:
             norm_canonical = _normalize_name(entity.canonical_name)
             if norm_canonical:
                 name_to_entity_id[norm_canonical] = entity.entity_id
+                trie.insert(norm_canonical, entity.entity_id, is_canonical=True)
         for entity in entities.values():
             for alias in entity.aliases:
                 norm_alias = _normalize_name(alias)
                 if norm_alias:
                     name_to_entity_id.setdefault(norm_alias, entity.entity_id)
+                    trie.insert(norm_alias, entity.entity_id, is_canonical=False)
 
         for row in edge_rows:
             src_id = str(row["src_entity_id"])
@@ -239,15 +415,6 @@ class KnowledgeGraph:
             linked.add(edge.dst_entity_id)
             block_to_edges.setdefault(edge.source_block_id, []).append(edge)
 
-        # Longest terms first so specific names match cleanly before shorter substrings.
-        term_patterns = [
-            (norm_term, eid, _compile_term_pattern(norm_term))
-            for norm_term, eid in sorted(
-                name_to_entity_id.items(),
-                key=lambda item: (-len(item[0]), item[0]),
-            )
-        ]
-
         # Swap all in-memory structures together so concurrent reads stay consistent.
         self.graph = graph
         self._entities = entities
@@ -255,7 +422,170 @@ class KnowledgeGraph:
         self._name_to_entity_id = name_to_entity_id
         self._block_to_entities = block_to_entities
         self._block_to_edges = block_to_edges
-        self._term_patterns = term_patterns
+        self._trie = trie
+
+    def _unregister_entity_names(self, entity: GraphEntity) -> None:
+        """Drop ``entity`` from the trie and update exact-name fallback mappings."""
+        self._trie.remove_entity(entity.entity_id)
+        for raw_name in (entity.canonical_name, *entity.aliases):
+            norm = _normalize_name(raw_name)
+            if not norm or self._name_to_entity_id.get(norm) != entity.entity_id:
+                continue
+            replacement = self._trie.best_entity_for_term(norm)
+            if replacement is not None:
+                self._name_to_entity_id[norm] = replacement
+            else:
+                del self._name_to_entity_id[norm]
+
+    def _rebuild_block_entities(self, block_id: str) -> None:
+        """Recompute ``_block_to_entities[block_id]`` from remaining block edges."""
+        remaining = self._block_to_edges.get(block_id)
+        if not remaining:
+            self._block_to_edges.pop(block_id, None)
+            self._block_to_entities.pop(block_id, None)
+            return
+        linked: set[str] = set()
+        for edge in remaining:
+            linked.add(edge.src_entity_id)
+            linked.add(edge.dst_entity_id)
+        self._block_to_entities[block_id] = linked
+
+    def _remove_edge_from_indices(self, edge: GraphEdge) -> None:
+        """Remove a single edge from ``_edges``, ``graph``, and block lookup maps."""
+        self._edges.pop(edge.edge_id, None)
+        if self.graph.has_edge(edge.src_entity_id, edge.dst_entity_id, key=edge.edge_id):
+            self.graph.remove_edge(edge.src_entity_id, edge.dst_entity_id, key=edge.edge_id)
+        block_edges = self._block_to_edges.get(edge.source_block_id)
+        if block_edges is not None:
+            filtered = [e for e in block_edges if e.edge_id != edge.edge_id]
+            if filtered:
+                self._block_to_edges[edge.source_block_id] = filtered
+            else:
+                del self._block_to_edges[edge.source_block_id]
+            self._rebuild_block_entities(edge.source_block_id)
+
+    def apply_block_delta(
+        self,
+        *,
+        upserted_entities: Sequence[GraphEntity] = (),
+        upserted_edges: Sequence[GraphEdge] = (),
+        removed_block_ids: Sequence[str] = (),
+        removed_entity_ids: Sequence[str] = (),
+        closed_edges: Sequence[tuple[str, str, str | None]] = (),
+    ) -> float:
+        """Apply incremental in-place mutations without reloading from SQLite."""
+        start_ns = time.perf_counter_ns()
+
+        # 1. Remove edges sourced from invalidated/deleted blocks.
+        for block_id in removed_block_ids:
+            old_edges = self._block_to_edges.pop(block_id, None)
+            self._block_to_entities.pop(block_id, None)
+            if not old_edges:
+                continue
+            for old_edge in old_edges:
+                self._edges.pop(old_edge.edge_id, None)
+                if self.graph.has_edge(
+                    old_edge.src_entity_id,
+                    old_edge.dst_entity_id,
+                    key=old_edge.edge_id,
+                ):
+                    self.graph.remove_edge(
+                        old_edge.src_entity_id,
+                        old_edge.dst_entity_id,
+                        key=old_edge.edge_id,
+                    )
+
+        # 2. Close superseded/expired edges in place.
+        for edge_id, valid_to, superseded_by_edge_id in closed_edges:
+            existing = self._edges.get(edge_id)
+            if existing is None:
+                continue
+            updated = replace(
+                existing,
+                valid_to=valid_to,
+                superseded_by_edge_id=superseded_by_edge_id,
+                is_superseded=True,
+            )
+            self._edges[edge_id] = updated
+            if self.graph.has_edge(
+                existing.src_entity_id,
+                existing.dst_entity_id,
+                key=edge_id,
+            ):
+                self.graph[existing.src_entity_id][existing.dst_entity_id][edge_id]["edge"] = (
+                    updated
+                )
+            block_edges = self._block_to_edges.get(existing.source_block_id)
+            if block_edges is not None:
+                for idx, candidate in enumerate(block_edges):
+                    if candidate.edge_id == edge_id:
+                        block_edges[idx] = updated
+                        break
+
+        # 3. Upsert entities and synchronize name lookup + token trie.
+        for entity in upserted_entities:
+            previous = self._entities.get(entity.entity_id)
+            if previous is not None:
+                self._unregister_entity_names(previous)
+            self._entities[entity.entity_id] = entity
+            self.graph.add_node(entity.entity_id, entity=entity)
+
+            norm_canonical = _normalize_name(entity.canonical_name)
+            if norm_canonical:
+                self._name_to_entity_id[norm_canonical] = entity.entity_id
+                self._trie.insert(norm_canonical, entity.entity_id, is_canonical=True)
+            for alias in entity.aliases:
+                norm_alias = _normalize_name(alias)
+                if norm_alias:
+                    self._trie.insert(norm_alias, entity.entity_id, is_canonical=False)
+                    best = self._trie.best_entity_for_term(norm_alias)
+                    if best is not None:
+                        self._name_to_entity_id[norm_alias] = best
+
+        # 4. Upsert directed edges keyed by edge_id.
+        for edge in upserted_edges:
+            prev_edge = self._edges.get(edge.edge_id)
+            if prev_edge is not None:
+                self._remove_edge_from_indices(prev_edge)
+            self._edges[edge.edge_id] = edge
+            self.graph.add_edge(
+                edge.src_entity_id,
+                edge.dst_entity_id,
+                key=edge.edge_id,
+                edge=edge,
+                relation_type=edge.relation_type,
+                source_block_id=edge.source_block_id,
+                weight=edge.weight,
+                authority_weight=edge.authority_weight,
+            )
+            linked = self._block_to_entities.setdefault(edge.source_block_id, set())
+            linked.add(edge.src_entity_id)
+            linked.add(edge.dst_entity_id)
+            self._block_to_edges.setdefault(edge.source_block_id, []).append(edge)
+
+        # 5. Remove orphan entities and any remaining incident edges.
+        for entity_id in removed_entity_ids:
+            removed_entity = self._entities.pop(entity_id, None)
+            if removed_entity is not None:
+                self._unregister_entity_names(removed_entity)
+            else:
+                self._trie.remove_entity(entity_id)
+            if self.graph.has_node(entity_id):
+                incident: list[GraphEdge] = []
+                for _src, _dst, data in self.graph.out_edges(entity_id, data=True):
+                    edge_obj: GraphEdge | None = data.get("edge")
+                    if edge_obj is not None:
+                        incident.append(edge_obj)
+                for _src, _dst, data in self.graph.in_edges(entity_id, data=True):
+                    edge_obj = data.get("edge")
+                    if edge_obj is not None:
+                        incident.append(edge_obj)
+                for inc_edge in incident:
+                    self._remove_edge_from_indices(inc_edge)
+                if self.graph.has_node(entity_id):
+                    self.graph.remove_node(entity_id)
+
+        return (time.perf_counter_ns() - start_ns) / 1_000_000.0
 
     def is_edge_active(self, edge: GraphEdge, *, as_of: str | None = None) -> bool:
         """Return whether an edge is active now or at the given ``as_of`` timestamp."""
@@ -301,18 +631,7 @@ class KnowledgeGraph:
 
     def match_entities_in_text(self, text: str) -> list[str]:
         """Return entity IDs whose canonical name or alias appears in ``text``."""
-        normalized_text = _normalize_name(text)
-        if not normalized_text:
-            return []
-        seen: set[str] = set()
-        matched: list[str] = []
-        for _term, entity_id, pattern in self._term_patterns:
-            if entity_id in seen:
-                continue
-            if pattern.search(normalized_text) is not None:
-                seen.add(entity_id)
-                matched.append(entity_id)
-        return matched
+        return self._trie.match_text(text)
 
     def has_active_supersedes_edge(
         self,
@@ -449,6 +768,242 @@ class KnowledgeGraph:
             edges=ordered_edges,
             provenance_block_ids=provenance_block_ids,
             hops_used=hops_used,
+        )
+
+    def _active_incident_edges(
+        self,
+        entity_id: str,
+        *,
+        active_only: bool,
+        as_of: str | None,
+    ) -> list[tuple[GraphEdge, str, float]]:
+        """Return ``(edge, neighbor_id, direction_factor)`` for incident edges."""
+        if not self.graph.has_node(entity_id):
+            return []
+        results: list[tuple[GraphEdge, str, float]] = []
+        for _src, dst, data in self.graph.out_edges(entity_id, data=True):
+            edge_obj: GraphEdge | None = data.get("edge")
+            if edge_obj is None:
+                continue
+            if active_only and not self.is_edge_active(edge_obj, as_of=as_of):
+                continue
+            results.append((edge_obj, str(dst), 1.0))
+        for src, _dst, data in self.graph.in_edges(entity_id, data=True):
+            edge_obj = data.get("edge")
+            if edge_obj is None:
+                continue
+            if active_only and not self.is_edge_active(edge_obj, as_of=as_of):
+                continue
+            results.append((edge_obj, str(src), _TPPR_INCOMING_FACTOR))
+        return results
+
+    def traverse_tppr(
+        self,
+        seed_weights: Mapping[str, float],
+        *,
+        alpha: float = 0.80,
+        max_iter: int = 25,
+        max_hops: int = 3,
+        top_k_entities: int = 12,
+        active_only: bool = True,
+        as_of: str | None = None,
+    ) -> TPPRResult:
+        """Run hub-damped bi-temporal Personalized PageRank around seed entities."""
+        start_ns = time.perf_counter_ns()
+
+        resolved_weights: dict[str, float] = {}
+        for key, raw_weight in seed_weights.items():
+            weight = float(raw_weight)
+            if weight <= 0.0:
+                continue
+            eid = self.find_entity_id(key)
+            if eid is None:
+                continue
+            resolved_weights[eid] = resolved_weights.get(eid, 0.0) + weight
+
+        total_seed = sum(resolved_weights.values())
+        if not resolved_weights or total_seed <= 0.0:
+            elapsed_ms = (time.perf_counter_ns() - start_ns) / 1_000_000.0
+            return TPPRResult(
+                ranked_entities=[],
+                ranked_blocks=[],
+                edges=[],
+                hops_used=0,
+                elapsed_ms=elapsed_ms,
+            )
+
+        personalization: dict[str, float] = {
+            eid: w / total_seed for eid, w in resolved_weights.items()
+        }
+        seed_set = set(personalization.keys())
+
+        if max_hops <= 0:
+            ranked_seeds = sorted(
+                ((self._entities[eid], score) for eid, score in personalization.items()),
+                key=lambda item: (-item[1], item[0].canonical_name, item[0].entity_id),
+            )
+            if top_k_entities >= 0:
+                ranked_seeds = ranked_seeds[:top_k_entities]
+            elapsed_ms = (time.perf_counter_ns() - start_ns) / 1_000_000.0
+            return TPPRResult(
+                ranked_entities=ranked_seeds,
+                ranked_blocks=[],
+                edges=[],
+                hops_used=0,
+                elapsed_ms=elapsed_ms,
+            )
+
+        # 1. Extract local induced neighborhood within max_hops around seeds.
+        local_nodes: set[str] = set(seed_set)
+        traversed_edges: dict[str, GraphEdge] = {}
+        incident_cache: dict[str, list[tuple[GraphEdge, str, float]]] = {}
+        queue: deque[tuple[str, int]] = deque((eid, 0) for eid in seed_set)
+        hops_used = 0
+
+        while queue:
+            current_id, depth = queue.popleft()
+            if depth >= max_hops:
+                continue
+            incident = incident_cache.get(current_id)
+            if incident is None:
+                incident = self._active_incident_edges(
+                    current_id, active_only=active_only, as_of=as_of
+                )
+                incident_cache[current_id] = incident
+            for edge, neighbor_id, _dir_factor in incident:
+                if neighbor_id not in self._entities:
+                    continue
+                if edge.edge_id not in traversed_edges:
+                    traversed_edges[edge.edge_id] = edge
+                    hops_used = max(hops_used, depth + 1)
+                if neighbor_id not in local_nodes:
+                    local_nodes.add(neighbor_id)
+                    queue.append((neighbor_id, depth + 1))
+
+        # 2. Compute active full-graph degree for hub damping on every local node.
+        reference_dt = _parse_iso_datetime(as_of) or datetime.now(UTC)
+        active_degree: dict[str, float] = {}
+        for node_id in local_nodes:
+            incident = incident_cache.get(node_id)
+            if incident is None:
+                incident = self._active_incident_edges(
+                    node_id, active_only=active_only, as_of=as_of
+                )
+                incident_cache[node_id] = incident
+            active_degree[node_id] = float(max(1, len(incident)))
+
+        # 3. Build hub-damped, relation-weighted, recency-decayed transition matrix.
+        transitions: dict[str, list[tuple[str, float]]] = {}
+        dangling_nodes: list[str] = []
+        edge_weight_cache: dict[str, float] = {}
+
+        for edge_id, edge in traversed_edges.items():
+            cond = RELATION_CONDUCTANCE.get(
+                edge.relation_type.upper(), _DEFAULT_RELATION_CONDUCTANCE
+            )
+            decay = _recency_decay(edge.valid_from, reference_dt=reference_dt)
+            edge_weight_cache[edge_id] = cond * max(0.1, edge.authority_weight) * decay
+
+        for node_id in local_nodes:
+            pair_weights: dict[str, float] = {}
+            for edge, neighbor_id, dir_factor in incident_cache[node_id]:
+                if neighbor_id not in local_nodes or neighbor_id == node_id:
+                    continue
+                base_w = edge_weight_cache.get(edge.edge_id)
+                if base_w is None:
+                    continue
+                conductance = dir_factor * base_w / math.sqrt(active_degree[neighbor_id])
+                if conductance > 0.0:
+                    pair_weights[neighbor_id] = pair_weights.get(neighbor_id, 0.0) + conductance
+
+            total_w = sum(pair_weights.values())
+            if total_w <= 0.0:
+                dangling_nodes.append(node_id)
+                transitions[node_id] = []
+            else:
+                transitions[node_id] = [
+                    (nbr_id, w / total_w) for nbr_id, w in pair_weights.items()
+                ]
+
+        # 4. Run power-iteration Personalized PageRank.
+        clamped_alpha = min(1.0, max(0.0, alpha))
+        scores: dict[str, float] = {
+            node_id: personalization.get(node_id, 0.0) for node_id in local_nodes
+        }
+        teleport_base = 1.0 - clamped_alpha
+
+        for _ in range(max(0, max_iter)):
+            dangling_mass = sum(scores[nid] for nid in dangling_nodes)
+            teleport_factor = teleport_base + clamped_alpha * dangling_mass
+            next_scores: dict[str, float] = {
+                node_id: teleport_factor * personalization.get(node_id, 0.0)
+                for node_id in local_nodes
+            }
+            for node_id, node_score in scores.items():
+                if node_score <= 0.0:
+                    continue
+                pushed = clamped_alpha * node_score
+                for nbr_id, prob in transitions[node_id]:
+                    next_scores[nbr_id] += pushed * prob
+            residual = sum(abs(next_scores[nid] - scores[nid]) for nid in local_nodes)
+            scores = next_scores
+            if residual < _TPPR_CONVERGENCE_EPS:
+                break
+
+        # 5. Rank entities, provenance blocks, and traversed edges.
+        ranked_entities_all = [
+            (self._entities[nid], score)
+            for nid, score in scores.items()
+            if score > 0.0 and nid in self._entities
+        ]
+        ranked_entities_all.sort(
+            key=lambda item: (-item[1], item[0].canonical_name, item[0].entity_id)
+        )
+        ranked_entities = (
+            ranked_entities_all[:top_k_entities]
+            if top_k_entities >= 0
+            else ranked_entities_all
+        )
+
+        block_scores: dict[str, float] = {}
+        edge_rank_scores: dict[str, float] = {}
+        for edge_id, edge in traversed_edges.items():
+            cond = RELATION_CONDUCTANCE.get(
+                edge.relation_type.upper(), _DEFAULT_RELATION_CONDUCTANCE
+            )
+            src_score = scores.get(edge.src_entity_id, 0.0)
+            dst_score = scores.get(edge.dst_entity_id, 0.0)
+            src_factor = 0.5 if edge.src_entity_id in seed_set else 1.0
+            dst_factor = 0.5 if edge.dst_entity_id in seed_set else 1.0
+            active_bonus = 1.0 if self.is_edge_active(edge, as_of=as_of) else 0.5
+            edge_score = (
+                (src_score * src_factor + dst_score * dst_factor)
+                * cond
+                * max(0.1, edge.authority_weight)
+                * active_bonus
+            )
+            edge_rank_scores[edge_id] = edge_score
+            if edge_score > block_scores.get(edge.source_block_id, 0.0):
+                block_scores[edge.source_block_id] = edge_score
+
+        ranked_blocks = sorted(block_scores.items(), key=lambda item: (-item[1], item[0]))
+        ordered_edges = sorted(
+            traversed_edges.values(),
+            key=lambda e: (
+                not self.is_edge_active(e, as_of=as_of),
+                -edge_rank_scores.get(e.edge_id, 0.0),
+                -e.authority_weight,
+                e.edge_id,
+            ),
+        )
+
+        elapsed_ms = (time.perf_counter_ns() - start_ns) / 1_000_000.0
+        return TPPRResult(
+            ranked_entities=ranked_entities,
+            ranked_blocks=ranked_blocks,
+            edges=ordered_edges,
+            hops_used=hops_used,
+            elapsed_ms=elapsed_ms,
         )
 
     def analyze_impact(
