@@ -138,18 +138,18 @@
 * **`[Tradeoff Fix]`** Added `PathSandbox` verification inside the diff applier alongside `base_file_hash` check, `.bak` backup, and `os.replace()`.
 
 ### Tasks
-- [ ] Implement resource-gated Idle Scheduler (`daemon/agents/scheduler.py`) yielding immediately on active user queries.
-- [ ] Implement Gardener workflows (`daemon/agents/workflows.py`):
-  - [ ] Link Suggester (similarity >= 0.85 or shared entities missing `[[wikilinks]]`)
-  - [ ] Deterministic-First Bi-Temporal Contradiction Detector (`SUPERSEDED` vs `CONFLICT`)
-  - [ ] Dependency Blast-Radius Auditor (`IMPACTED` downstream diffs)
-  - [ ] Stale Task Auditor (unchecked `- [ ]` older than `stale_task_days`)
-- [ ] Implement Sandboxed Optimistic-Hash Unified Diff Applier + `.bak` rollback (`daemon/agents/diff_applier.py`).
-- [ ] Wire `GET /diffs`, `POST /diffs/{id}/apply`, `POST /diffs/{id}/reject`, and `ke diffs` CLI commands.
+- [x] Implement resource-gated Idle Scheduler (`daemon/agents/scheduler.py`) yielding immediately on active user queries.
+- [x] Implement Gardener workflows (`daemon/agents/workflows.py`):
+  - [x] Link Suggester (similarity >= 0.85 or shared entities missing `[[wikilinks]]`)
+  - [x] Deterministic-First Bi-Temporal Contradiction Detector (`SUPERSEDED` vs `CONFLICT`)
+  - [x] Dependency Blast-Radius Auditor (`IMPACTED` downstream diffs)
+  - [x] Stale Task Auditor (unchecked `- [ ]` older than `stale_task_days`)
+- [x] Implement Sandboxed Optimistic-Hash Unified Diff Applier + `.bak` rollback (`daemon/agents/diff_applier.py`).
+- [x] Wire `GET /diffs`, `POST /diffs/{id}/apply`, `POST /diffs/{id}/reject`, and `ke diffs` CLI commands.
 
 ### Exit Criteria
-- [ ] Simulated concurrent file modification before diff approval triggers `CONFLICT` 100% of the time with 0 corrupted writes.
-- [ ] Temporal test suite confirms newer authoritative decisions mark older edges `SUPERSEDED` while conflicting concurrent decisions trigger `CONFLICT` + downstream `IMPACTED` diffs.
+- [x] Simulated concurrent file modification before diff approval triggers `CONFLICT` 100% of the time with 0 corrupted writes.
+- [x] Temporal test suite confirms newer authoritative decisions mark older edges `SUPERSEDED` while conflicting concurrent decisions trigger `CONFLICT` + downstream `IMPACTED` diffs.
 
 ---
 

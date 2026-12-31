@@ -24,6 +24,9 @@ from pydantic import BaseModel, Field
 from starlette.routing import Route
 from starlette.types import Receive, Scope, Send
 
+from daemon.agents.diff_applier import DiffApplyError, SandboxedDiffApplier
+from daemon.agents.scheduler import IdleGardenerScheduler
+from daemon.agents.workflows import GardenerWorkflows
 from daemon.api.auth import extract_bearer_token, load_or_create_token, verify_token
 from daemon.api.events import EventBus
 from daemon.config import EngineConfig, PrivacyLevel, load_config
@@ -172,6 +175,23 @@ class ImpactResponse(BaseModel):
     llm_calls: int = 0
 
 
+class DiffListResponse(BaseModel):
+    """Response payload for ``GET /diffs``."""
+
+    diffs: list[dict[str, Any]]
+
+
+class DiffApplyResponse(BaseModel):
+    """Response payload for ``POST /diffs/{diff_id}/apply``."""
+
+    diff_id: str
+    file_path: str
+    status: str
+    backup_path: str | None = None
+    new_file_hash: str | None = None
+    message: str
+
+
 def _row_to_dict(row: Any) -> dict[str, Any]:
     """Normalize a DB row (dict, sqlite3.Row, or mapping) to a plain dict."""
     if isinstance(row, dict):
@@ -224,6 +244,7 @@ def create_app(
     force_numpy_fallback: bool = False,
     start_watcher: bool = False,
     start_extraction_worker: bool = False,
+    start_gardener: bool = False,
     embedder: BaseEmbedder | None = None,
 ) -> FastAPI:
     """Create and configure the Kestrel FastAPI application."""
@@ -240,6 +261,7 @@ def create_app(
         await db.initialize()
         watcher: DebouncedVaultWatcher | None = None
         extraction_worker: AsyncExtractionWorker | None = None
+        gardener_scheduler: IdleGardenerScheduler | None = None
         try:
             sandbox = PathSandbox(
                 cfg.ingestion.resolved_watched_dirs,
@@ -315,6 +337,19 @@ def create_app(
                 cache=semantic_cache,
                 event_bus=event_bus,
             )
+            diff_applier = SandboxedDiffApplier(
+                db=db,
+                sandbox=sandbox,
+                backup_dir=cfg.daemon.resolved_db_path.parent / "backups",
+                event_bus=event_bus,
+            )
+            gardener_workflows = GardenerWorkflows(
+                db=db,
+                graph=graph,
+                diff_applier=diff_applier,
+                config=cfg,
+                event_bus=event_bus,
+            )
             mcp_runtime = KestrelMCPRuntime(
                 config=cfg,
                 db=db,
@@ -347,6 +382,8 @@ def create_app(
             app.state.event_bus = event_bus
             app.state.semantic_cache = semantic_cache
             app.state.cascade_router = cascade_router
+            app.state.diff_applier = diff_applier
+            app.state.gardener_workflows = gardener_workflows
             app.state.mcp_runtime = mcp_runtime
             app.state.mcp_server = mcp_server
             app.state.mcp_http_app = mcp_http_app
@@ -357,7 +394,21 @@ def create_app(
                 )
                 watcher.start()
             app.state.watcher = watcher
+            if start_gardener and cfg.gardener.enabled:
+                last_fn = (
+                    (lambda: watcher.last_event_monotonic) if watcher is not None else None
+                )
+                gardener_scheduler = IdleGardenerScheduler(
+                    workflows=gardener_workflows,
+                    config=cfg,
+                    query_active_event=query_active_event,
+                    last_activity_fn=last_fn,
+                )
+                gardener_scheduler.start()
+            app.state.gardener_scheduler = gardener_scheduler
         except Exception:
+            if gardener_scheduler is not None:
+                await gardener_scheduler.stop()
             if extraction_worker is not None:
                 await extraction_worker.stop()
             if watcher is not None:
@@ -369,6 +420,8 @@ def create_app(
             async with mcp_server.session_manager.run():
                 yield
         finally:
+            if gardener_scheduler is not None:
+                await gardener_scheduler.stop()
             if extraction_worker is not None:
                 await extraction_worker.stop()
             if watcher is not None:
@@ -620,6 +673,57 @@ def create_app(
             elapsed_ms=impact.elapsed_ms,
             llm_calls=impact.llm_calls,
         )
+
+    @app.get("/diffs", response_model=DiffListResponse)
+    async def list_diffs(
+        request: Request,
+        diff_status: str | None = Query(default=None, alias="status"),
+        _token: str = Depends(require_bearer_auth),
+    ) -> DiffListResponse:
+        applier: SandboxedDiffApplier = request.app.state.diff_applier
+        diffs = await applier.list_diffs(status=diff_status)
+        return DiffListResponse(diffs=diffs)
+
+    @app.post("/diffs/{diff_id}/apply", response_model=DiffApplyResponse)
+    async def apply_diff(
+        diff_id: str,
+        request: Request,
+        _token: str = Depends(require_bearer_auth),
+    ) -> DiffApplyResponse:
+        applier: SandboxedDiffApplier = request.app.state.diff_applier
+        try:
+            res = await applier.apply_diff(diff_id)
+        except KeyError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=str(exc),
+            ) from exc
+        except SecurityError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=str(exc),
+            ) from exc
+        except DiffApplyError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=str(exc),
+            ) from exc
+        return DiffApplyResponse(**asdict(res))
+
+    @app.post("/diffs/{diff_id}/reject")
+    async def reject_diff(
+        diff_id: str,
+        request: Request,
+        _token: str = Depends(require_bearer_auth),
+    ) -> dict[str, Any]:
+        applier: SandboxedDiffApplier = request.app.state.diff_applier
+        try:
+            return await applier.reject_diff(diff_id)
+        except KeyError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=str(exc),
+            ) from exc
 
     @app.websocket("/events")
     async def events_ws(websocket: WebSocket) -> None:
