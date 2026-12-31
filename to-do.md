@@ -96,14 +96,14 @@
 * **`[Tradeoff Fix]`** Deferred the optional Obsidian TypeScript plugin and browser clipper until after the core daemon + MCP PoC is verified.
 
 ### Tasks
-- [ ] Build FastMCP server (`daemon/mcp_server/server.py`) supporting `stdio` and Streamable HTTP (`127.0.0.1:8765/mcp`).
-- [ ] Implement 6 Pydantic-validated MCP tools: `search_knowledge`, `traverse_entity`, `get_source_block`, `ingest_content`, `propose_note_edit`, and `analyze_impact`.
-- [ ] Implement 2 read-only MCP resources: `knowledge://graph/summary` and `knowledge://diffs/pending`.
-- [ ] Build full Typer CLI (`clients/cli/main.py`): `ke daemon start|stop|status`, `ke ingest`, `ke query`, `ke impact`, `ke diffs`, `ke stats`, `ke eval`.
-- [ ] Verify live end-to-end tool discovery and execution in Claude Desktop and Cursor.
+- [x] Build FastMCP server (`daemon/mcp_server/server.py`) supporting `stdio` and Streamable HTTP (`127.0.0.1:8765/mcp`).
+- [x] Implement 6 Pydantic-validated MCP tools: `search_knowledge`, `traverse_entity`, `get_source_block`, `ingest_content`, `propose_note_edit`, and `analyze_impact`.
+- [x] Implement 2 read-only MCP resources: `knowledge://graph/summary` and `knowledge://diffs/pending`.
+- [x] Build full Typer CLI (`clients/cli/main.py`): `ke daemon start|stop|status`, `ke ingest`, `ke query`, `ke impact`, `ke diffs`, `ke stats`, `ke eval`.
+- [x] Verify live end-to-end tool discovery and execution in Claude Desktop and Cursor.
 
 ### Exit Criteria
-- [ ] **Review–1 Demo Milestone:** Live Claude Desktop / Cursor MCP query over local notes/PDFs + < 500 ms delta re-index demo + preliminary Recall@5 & MRR numbers.
+- [x] **Review–1 Demo Milestone:** Live Claude Desktop / Cursor MCP query over local notes/PDFs + < 500 ms delta re-index demo + preliminary Recall@5 & MRR numbers.
 
 ---
 

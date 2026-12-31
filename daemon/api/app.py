@@ -11,12 +11,15 @@ from typing import Any, Literal
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
+from starlette.routing import Route
+from starlette.types import Receive, Scope, Send
 
 from daemon.api.auth import extract_bearer_token, load_or_create_token, verify_token
 from daemon.config import EngineConfig, PrivacyLevel, load_config
 from daemon.ingestion.delta import DeltaIngestionEngine
 from daemon.ingestion.sandbox import PathSandbox, SecurityError
 from daemon.ingestion.watcher import DebouncedVaultWatcher
+from daemon.mcp_server.server import KestrelMCPRuntime, create_mcp_server
 from daemon.retrieval.canonicalizer import VersionSafeCanonicalizer
 from daemon.retrieval.embedder import BaseEmbedder, LocalEmbedder
 from daemon.retrieval.extractor import AsyncExtractionWorker, BiTemporalExtractor
@@ -282,6 +285,21 @@ def create_app(
                 extraction_worker.start()
 
             api_token = load_or_create_token(cfg.daemon.resolved_token_path)
+            mcp_runtime = KestrelMCPRuntime(
+                config=cfg,
+                db=db,
+                sandbox=sandbox,
+                embedder=active_embedder,
+                ingestion_engine=ingestion_engine,
+                graph=graph,
+                pipeline=retrieval_pipeline,
+            )
+            mcp_server = create_mcp_server(mcp_runtime)
+            mcp_http_app = mcp_server.streamable_http_app(
+                streamable_http_path="/mcp",
+                json_response=True,
+                stateless_http=True,
+            )
             app.state.config = cfg
             app.state.db = db
             app.state.sandbox = sandbox
@@ -296,6 +314,9 @@ def create_app(
             app.state.canonicalizer = canonicalizer
             app.state.extractor = extractor
             app.state.extraction_worker = extraction_worker
+            app.state.mcp_runtime = mcp_runtime
+            app.state.mcp_server = mcp_server
+            app.state.mcp_http_app = mcp_http_app
             app.state.api_token = api_token
             if start_watcher and cfg.ingestion.resolved_watched_dirs:
                 watcher = DebouncedVaultWatcher(
@@ -312,7 +333,8 @@ def create_app(
             raise
 
         try:
-            yield
+            async with mcp_server.session_manager.run():
+                yield
         finally:
             if extraction_worker is not None:
                 await extraction_worker.stop()
@@ -522,5 +544,14 @@ def create_app(
             elapsed_ms=impact.elapsed_ms,
             llm_calls=impact.llm_calls,
         )
+
+    class _MCPASGIAdapter:
+        async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+            mcp_subapp = app.state.mcp_http_app
+            await mcp_subapp(scope, receive, send)
+
+    app.router.routes.append(
+        Route("/mcp", endpoint=_MCPASGIAdapter(), methods=["GET", "POST", "DELETE"])
+    )
 
     return app
