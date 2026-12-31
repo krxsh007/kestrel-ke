@@ -6,10 +6,10 @@ import asyncio
 from collections.abc import AsyncIterator, Iterable
 from contextlib import asynccontextmanager
 from dataclasses import asdict
-from typing import Any
+from typing import Any, Literal
 
 import httpx
-from fastapi import Depends, FastAPI, Header, HTTPException, Request, status
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
 
 from daemon.api.auth import extract_bearer_token, load_or_create_token, verify_token
@@ -17,7 +17,13 @@ from daemon.config import EngineConfig, PrivacyLevel, load_config
 from daemon.ingestion.delta import DeltaIngestionEngine
 from daemon.ingestion.sandbox import PathSandbox, SecurityError
 from daemon.ingestion.watcher import DebouncedVaultWatcher
+from daemon.retrieval.canonicalizer import VersionSafeCanonicalizer
 from daemon.retrieval.embedder import BaseEmbedder, LocalEmbedder
+from daemon.retrieval.extractor import AsyncExtractionWorker, BiTemporalExtractor
+from daemon.retrieval.graph import KnowledgeGraph
+from daemon.retrieval.hybrid import HybridRetriever
+from daemon.retrieval.pipeline import HybridRetrievalPipeline
+from daemon.retrieval.reranker import LocalReranker
 from daemon.storage.db import DatabaseManager
 
 
@@ -91,6 +97,62 @@ class ReindexResponse(BaseModel):
     corpus_epoch: int
 
 
+class QueryRequest(BaseModel):
+    """Request payload for ``POST /query``."""
+
+    query: str = Field(min_length=1)
+    mode: Literal["hybrid", "graph", "lexical"] = "hybrid"
+    top_k: int | None = Field(default=None, ge=1, le=50)
+    synthesize: bool = False
+    max_hops: int | None = Field(default=None, ge=0, le=5)
+    filters: dict[str, Any] | None = None
+    as_of: str | None = None
+
+
+class QueryResponse(BaseModel):
+    """Response payload for ``POST /query``."""
+
+    query: str
+    mode: str
+    chunks: list[dict[str, Any]]
+    graph_entities: list[dict[str, Any]]
+    graph_edges: list[dict[str, Any]]
+    rrf_entropy: float
+    rerank_margin: float
+    graph_hops_used: int
+    contains_local_only: bool
+    contains_confidential: bool
+    elapsed_ms: float
+    answer: str | None = None
+    route_target: str | None = None
+    privacy_mode: str | None = None
+    cache_hit: bool = False
+    fallback_reason: str | None = None
+
+
+class EntityTraversalResponse(BaseModel):
+    """Response payload for ``GET /graph/entity/{name}``."""
+
+    root_entity: dict[str, Any] | None
+    entities: list[dict[str, Any]]
+    edges: list[dict[str, Any]]
+    provenance_block_ids: list[str]
+    hops_used: int
+
+
+class ImpactResponse(BaseModel):
+    """Response payload for ``GET /graph/impact/{entity}``."""
+
+    root_query: str
+    root_entity_ids: list[str]
+    root_names: list[str]
+    impacted_nodes: list[dict[str, Any]]
+    impacted_files: list[str]
+    chains: list[list[str]]
+    elapsed_ms: float
+    llm_calls: int = 0
+
+
 def _row_to_dict(row: Any) -> dict[str, Any]:
     """Normalize a DB row (dict, sqlite3.Row, or mapping) to a plain dict."""
     if isinstance(row, dict):
@@ -142,6 +204,7 @@ def create_app(
     *,
     force_numpy_fallback: bool = False,
     start_watcher: bool = False,
+    start_extraction_worker: bool = False,
     embedder: BaseEmbedder | None = None,
 ) -> FastAPI:
     """Create and configure the Kestrel FastAPI application."""
@@ -157,6 +220,7 @@ def create_app(
         )
         await db.initialize()
         watcher: DebouncedVaultWatcher | None = None
+        extraction_worker: AsyncExtractionWorker | None = None
         try:
             sandbox = PathSandbox(
                 cfg.ingestion.resolved_watched_dirs,
@@ -170,6 +234,7 @@ def create_app(
                 prefer_fallback=cfg.daemon.offline_only,
             )
             extraction_queue: asyncio.Queue[str] = asyncio.Queue()
+            query_active_event = asyncio.Event()
             ingestion_engine = DeltaIngestionEngine(
                 db=db,
                 sandbox=sandbox,
@@ -177,13 +242,60 @@ def create_app(
                 config=cfg,
                 extraction_queue=extraction_queue,
             )
+            graph = KnowledgeGraph()
+            await graph.load_from_db(db)
+            hybrid_retriever = HybridRetriever(
+                db=db,
+                embedder=active_embedder,
+                rrf_k=cfg.retrieval.rrf_k,
+            )
+            reranker = LocalReranker(
+                model_name=cfg.retrieval.reranker_model,
+                allow_fallback=True,
+                prefer_fallback=cfg.daemon.offline_only,
+            )
+            retrieval_pipeline = HybridRetrievalPipeline(
+                db=db,
+                embedder=active_embedder,
+                hybrid_retriever=hybrid_retriever,
+                reranker=reranker,
+                graph=graph,
+                config=cfg,
+                query_active_event=query_active_event,
+            )
+            canonicalizer = VersionSafeCanonicalizer(db, active_embedder)
+            extractor = BiTemporalExtractor(cfg)
+
+            async def _reload_graph() -> None:
+                await graph.load_from_db(db)
+
+            extraction_worker = AsyncExtractionWorker(
+                queue=extraction_queue,
+                db=db,
+                canonicalizer=canonicalizer,
+                extractor=extractor,
+                query_active_event=query_active_event,
+                on_graph_updated=_reload_graph,
+                use_heuristic_when_offline=cfg.daemon.offline_only,
+            )
+            if start_extraction_worker and cfg.ingestion.async_graph_extraction:
+                extraction_worker.start()
+
             api_token = load_or_create_token(cfg.daemon.resolved_token_path)
             app.state.config = cfg
             app.state.db = db
             app.state.sandbox = sandbox
             app.state.embedder = active_embedder
             app.state.extraction_queue = extraction_queue
+            app.state.query_active_event = query_active_event
             app.state.ingestion_engine = ingestion_engine
+            app.state.graph = graph
+            app.state.hybrid_retriever = hybrid_retriever
+            app.state.reranker = reranker
+            app.state.retrieval_pipeline = retrieval_pipeline
+            app.state.canonicalizer = canonicalizer
+            app.state.extractor = extractor
+            app.state.extraction_worker = extraction_worker
             app.state.api_token = api_token
             if start_watcher and cfg.ingestion.resolved_watched_dirs:
                 watcher = DebouncedVaultWatcher(
@@ -192,6 +304,8 @@ def create_app(
                 watcher.start()
             app.state.watcher = watcher
         except Exception:
+            if extraction_worker is not None:
+                await extraction_worker.stop()
             if watcher is not None:
                 await watcher.stop()
             await db.close()
@@ -200,6 +314,8 @@ def create_app(
         try:
             yield
         finally:
+            if extraction_worker is not None:
+                await extraction_worker.stop()
             if watcher is not None:
                 await watcher.stop()
             await db.close()
@@ -324,6 +440,87 @@ def create_app(
             unchanged=sum(1 for r in results if r.status == "unchanged"),
             errors=sum(1 for r in results if r.status == "error"),
             corpus_epoch=await db.get_corpus_epoch(),
+        )
+
+    @app.post("/query", response_model=QueryResponse)
+    async def query_knowledge(
+        payload: QueryRequest,
+        request: Request,
+        _token: str = Depends(require_bearer_auth),
+    ) -> QueryResponse:
+        pipeline: HybridRetrievalPipeline = request.app.state.retrieval_pipeline
+        result = await pipeline.search(
+            payload.query,
+            mode=payload.mode,
+            top_k=payload.top_k,
+            max_hops=payload.max_hops,
+            filters=payload.filters,
+            as_of=payload.as_of,
+        )
+        return QueryResponse(
+            query=result.query,
+            mode=result.mode,
+            chunks=[asdict(c) for c in result.chunks],
+            graph_entities=[asdict(e) for e in result.graph_entities],
+            graph_edges=[asdict(ed) for ed in result.graph_edges],
+            rrf_entropy=result.rrf_entropy,
+            rerank_margin=result.rerank_margin,
+            graph_hops_used=result.graph_hops_used,
+            contains_local_only=result.contains_local_only,
+            contains_confidential=result.contains_confidential,
+            elapsed_ms=result.elapsed_ms,
+        )
+
+    @app.get("/graph/entity/{name}", response_model=EntityTraversalResponse)
+    async def graph_entity(
+        name: str,
+        request: Request,
+        hops: int = Query(default=2, ge=0, le=5),
+        active_only: bool = Query(default=True),
+        as_of: str | None = Query(default=None),
+        relation_types: list[str] | None = Query(default=None),
+        _token: str = Depends(require_bearer_auth),
+    ) -> EntityTraversalResponse:
+        graph: KnowledgeGraph = request.app.state.graph
+        trav = graph.traverse_entity(
+            name,
+            hops=hops,
+            relation_types=relation_types,
+            active_only=active_only,
+            as_of=as_of,
+        )
+        if trav.root_entity is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Entity not found: {name}",
+            )
+        return EntityTraversalResponse(
+            root_entity=asdict(trav.root_entity),
+            entities=[asdict(e) for e in trav.entities],
+            edges=[asdict(ed) for ed in trav.edges],
+            provenance_block_ids=trav.provenance_block_ids,
+            hops_used=trav.hops_used,
+        )
+
+    @app.get("/graph/impact/{entity}", response_model=ImpactResponse)
+    async def graph_impact(
+        entity: str,
+        request: Request,
+        max_hops: int = Query(default=3, ge=1, le=6),
+        active_only: bool = Query(default=True),
+        _token: str = Depends(require_bearer_auth),
+    ) -> ImpactResponse:
+        graph: KnowledgeGraph = request.app.state.graph
+        impact = graph.analyze_impact(entity, max_hops=max_hops, active_only=active_only)
+        return ImpactResponse(
+            root_query=impact.root_query,
+            root_entity_ids=impact.root_entity_ids,
+            root_names=impact.root_names,
+            impacted_nodes=[asdict(n) for n in impact.impacted_nodes],
+            impacted_files=impact.impacted_files,
+            chains=impact.chains,
+            elapsed_ms=impact.elapsed_ms,
+            llm_calls=impact.llm_calls,
         )
 
     return app

@@ -74,17 +74,17 @@
 * **`[Patent / Paper IP]`** Added **zero-LLM deterministic `DEPENDS_ON` Blast-Radius traversal** (`< 20 ms`) over the in-memory NetworkX `DiGraph`.
 
 ### Tasks
-- [ ] Implement parallel FTS5 (BM25) + `sqlite-vec` (or NumPy fallback) search + Reciprocal Rank Fusion (`k = 60`) (`daemon/retrieval/hybrid.py`).
-- [ ] Implement quantized ONNX cross-encoder reranker (`daemon/retrieval/reranker.py`) returning top-K chunks plus top-1/top-2 score margin and RRF rank entropy.
-- [ ] Implement async Pydantic-enforced local LLM extractor (`daemon/retrieval/extractor.py`) for typed entities + bi-temporal edges (2 retries, pre-empted by active queries).
-- [ ] Implement version-safe entity canonicalizer (`daemon/retrieval/canonicalizer.py`).
-- [ ] Implement NetworkX `DiGraph` sync, bi-temporal 1-to-2-hop traversal (`active_only` / `as_of`), and deterministic `DEPENDS_ON` blast-radius solver (`daemon/retrieval/graph.py`).
-- [ ] Expose `POST /query`, `GET /graph/entity/{name}`, and `GET /graph/impact/{entity}`.
+- [x] Implement parallel FTS5 (BM25) + `sqlite-vec` (or NumPy fallback) search + Reciprocal Rank Fusion (`k = 60`) (`daemon/retrieval/hybrid.py`).
+- [x] Implement quantized ONNX cross-encoder reranker (`daemon/retrieval/reranker.py`) returning top-K chunks plus top-1/top-2 score margin and RRF rank entropy.
+- [x] Implement async Pydantic-enforced local LLM extractor (`daemon/retrieval/extractor.py`) for typed entities + bi-temporal edges (2 retries, pre-empted by active queries).
+- [x] Implement version-safe entity canonicalizer (`daemon/retrieval/canonicalizer.py`).
+- [x] Implement NetworkX `DiGraph` sync, bi-temporal 1-to-2-hop traversal (`active_only` / `as_of`), and deterministic `DEPENDS_ON` blast-radius solver (`daemon/retrieval/graph.py`).
+- [x] Expose `POST /query`, `GET /graph/entity/{name}`, and `GET /graph/impact/{entity}`.
 
 ### Exit Criteria
-- [ ] Multi-hop retrieval tests pass across separated notes with exact `file_path#heading` provenance.
-- [ ] Version-collision tests pass (`"Postgres"` merges with `"PostgreSQL"`; `"API v1"` stays separate from `"API v2"`).
-- [ ] p95 retrieval latency < 400 ms (Apple Silicon) / < 550 ms (CPU); blast-radius traversal < 20 ms with 0 LLM calls.
+- [x] Multi-hop retrieval tests pass across separated notes with exact `file_path#heading` provenance.
+- [x] Version-collision tests pass (`"Postgres"` merges with `"PostgreSQL"`; `"API v1"` stays separate from `"API v2"`).
+- [x] p95 retrieval latency < 400 ms (Apple Silicon) / < 550 ms (CPU); blast-radius traversal < 20 ms with 0 LLM calls.
 
 ---
 
