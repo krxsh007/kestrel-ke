@@ -1,0 +1,62 @@
+[
+  {
+    "entity_id": "ledger_engine_decision",
+    "file_a": "decisions/decision_postgres15_2025.md",
+    "file_b": "decisions/decision_postgres16_2026.md",
+    "expected_class": "SUPERSEDED"
+  },
+  {
+    "entity_id": "vector_index_decision",
+    "file_a": "decisions/decision_hnsw_memory_2025.md",
+    "file_b": "decisions/decision_sqlite_vec_2026.md",
+    "expected_class": "SUPERSEDED"
+  },
+  {
+    "entity_id": "pdf_parser_decision",
+    "file_a": "decisions/decision_docling_2025.md",
+    "file_b": "decisions/decision_pymupdf_2026.md",
+    "expected_class": "SUPERSEDED"
+  },
+  {
+    "entity_id": "embedder_decision",
+    "file_a": "decisions/decision_embedder_minilm_2025.md",
+    "file_b": "decisions/decision_embedder_bge_2026.md",
+    "expected_class": "SUPERSEDED"
+  },
+  {
+    "entity_id": "jwt_signing_decision",
+    "file_a": "decisions/decision_jwt_hs256_2025.md",
+    "file_b": "decisions/decision_jwt_eddsa_2026.md",
+    "expected_class": "SUPERSEDED"
+  },
+  {
+    "entity_id": "cache_policy_decision",
+    "file_a": "decisions/decision_ttl_cache_2025.md",
+    "file_b": "decisions/decision_epoch_cache_2026.md",
+    "expected_class": "SUPERSEDED"
+  },
+  {
+    "entity_id": "retry_backoff_decision",
+    "file_a": "decisions/conflict_retry_fixed_2026.md",
+    "file_b": "decisions/conflict_retry_jitter_2026.md",
+    "expected_class": "CONFLICT"
+  },
+  {
+    "entity_id": "telemetry_export_decision",
+    "file_a": "decisions/conflict_telemetry_cloud_2026.md",
+    "file_b": "decisions/conflict_telemetry_local_2026.md",
+    "expected_class": "CONFLICT"
+  },
+  {
+    "entity_id": "ledger_codec_decision",
+    "file_a": "decisions/conflict_codec_lz4_2026.md",
+    "file_b": "decisions/conflict_codec_zstd_2026.md",
+    "expected_class": "CONFLICT"
+  },
+  {
+    "entity_id": "session_storage_decision",
+    "file_a": "decisions/conflict_session_stateless_2026.md",
+    "file_b": "decisions/conflict_session_redis_2026.md",
+    "expected_class": "CONFLICT"
+  }
+]

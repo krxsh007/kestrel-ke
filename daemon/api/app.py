@@ -44,6 +44,7 @@ from daemon.retrieval.reranker import LocalReranker
 from daemon.routing.cache import EpochSafeSemanticCache
 from daemon.routing.router import HybridCascadeRouter
 from daemon.storage.db import DatabaseManager
+from daemon.telemetry.tracing import KestrelTracer, configure_tracer
 
 
 class HealthResponse(BaseModel):
@@ -323,6 +324,7 @@ def create_app(
                 extraction_worker.start()
 
             api_token = load_or_create_token(cfg.daemon.resolved_token_path)
+            tracer = configure_tracer(cfg.observability)
             event_bus = EventBus()
             semantic_cache = EpochSafeSemanticCache(
                 db=db,
@@ -380,6 +382,7 @@ def create_app(
             app.state.extractor = extractor
             app.state.extraction_worker = extraction_worker
             app.state.event_bus = event_bus
+            app.state.tracer = tracer
             app.state.semantic_cache = semantic_cache
             app.state.cascade_router = cascade_router
             app.state.diff_applier = diff_applier
@@ -581,14 +584,16 @@ def create_app(
         _token: str = Depends(require_bearer_auth),
     ) -> QueryResponse:
         pipeline: HybridRetrievalPipeline = request.app.state.retrieval_pipeline
-        result = await pipeline.search(
-            payload.query,
-            mode=payload.mode,
-            top_k=payload.top_k,
-            max_hops=payload.max_hops,
-            filters=payload.filters,
-            as_of=payload.as_of,
-        )
+        tracer: KestrelTracer = request.app.state.tracer
+        with tracer.span("retrieve.hybrid", kind="RETRIEVER", attributes={"mode": payload.mode}):
+            result = await pipeline.search(
+                payload.query,
+                mode=payload.mode,
+                top_k=payload.top_k,
+                max_hops=payload.max_hops,
+                filters=payload.filters,
+                as_of=payload.as_of,
+            )
         answer: str | None = None
         route_target: str | None = None
         privacy_mode: str | None = None

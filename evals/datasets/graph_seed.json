@@ -1,0 +1,1048 @@
+{
+  "entities": [
+    {
+      "id": "checkout_frontend",
+      "name": "Checkout Frontend",
+      "type": "Project",
+      "aliases": [
+        "checkout web",
+        "checkout UI"
+      ]
+    },
+    {
+      "id": "billing_api",
+      "name": "Billing API",
+      "type": "Project",
+      "aliases": [
+        "billing service"
+      ]
+    },
+    {
+      "id": "auth_gateway",
+      "name": "Auth Gateway",
+      "type": "Project",
+      "aliases": [
+        "auth service",
+        "identity gateway"
+      ]
+    },
+    {
+      "id": "token_signer",
+      "name": "Token Signer",
+      "type": "Tool",
+      "aliases": [
+        "signing daemon"
+      ]
+    },
+    {
+      "id": "hsm_keyring",
+      "name": "HSM Keyring",
+      "type": "Tool",
+      "aliases": [
+        "HSM",
+        "hardware keyring"
+      ]
+    },
+    {
+      "id": "search_api",
+      "name": "Search API",
+      "type": "Project",
+      "aliases": [
+        "hybrid search API"
+      ]
+    },
+    {
+      "id": "reranker_service",
+      "name": "Reranker Service",
+      "type": "Project",
+      "aliases": [
+        "cross-encoder service"
+      ]
+    },
+    {
+      "id": "onnx_runtime",
+      "name": "ONNX Runtime",
+      "type": "Tool",
+      "aliases": [
+        "ONNX Runtime 1.19",
+        "ORT"
+      ]
+    },
+    {
+      "id": "model_registry",
+      "name": "Model Registry",
+      "type": "Tool",
+      "aliases": [
+        "local model registry"
+      ]
+    },
+    {
+      "id": "analytics_pipeline",
+      "name": "Analytics Pipeline",
+      "type": "Project",
+      "aliases": [
+        "usage pipeline"
+      ]
+    },
+    {
+      "id": "event_bus",
+      "name": "Event Bus",
+      "type": "Tool",
+      "aliases": [
+        "partitioned event log"
+      ]
+    },
+    {
+      "id": "ledger_store",
+      "name": "Ledger Store",
+      "type": "Tool",
+      "aliases": [
+        "ledger database"
+      ]
+    },
+    {
+      "id": "wal_compactor",
+      "name": "WAL Compactor",
+      "type": "Tool",
+      "aliases": [
+        "checkpoint worker"
+      ]
+    },
+    {
+      "id": "api_v1_gateway",
+      "name": "API v1",
+      "type": "Project",
+      "aliases": [
+        "API v1 Gateway",
+        "RFC-0142"
+      ]
+    },
+    {
+      "id": "api_v2_gateway",
+      "name": "API v2",
+      "type": "Project",
+      "aliases": [
+        "API v2 Gateway",
+        "RFC-0208"
+      ]
+    },
+    {
+      "id": "postgres_15",
+      "name": "PostgreSQL 15",
+      "type": "Tool",
+      "aliases": [
+        "Postgres 15"
+      ]
+    },
+    {
+      "id": "postgres_16",
+      "name": "PostgreSQL 16",
+      "type": "Tool",
+      "aliases": [
+        "Postgres 16"
+      ]
+    },
+    {
+      "id": "hnsw_memory_index",
+      "name": "HNSW Memory Index",
+      "type": "Tool",
+      "aliases": [
+        "HNSW"
+      ]
+    },
+    {
+      "id": "sqlite_vec",
+      "name": "sqlite-vec",
+      "type": "Tool",
+      "aliases": [
+        "sqlite-vec 0.1.6",
+        "sqlite-vec Disk Index"
+      ]
+    },
+    {
+      "id": "docling",
+      "name": "Docling",
+      "type": "Tool",
+      "aliases": [
+        "Docling Heavy Parser"
+      ]
+    },
+    {
+      "id": "pymupdf",
+      "name": "PyMuPDF",
+      "type": "Tool",
+      "aliases": [
+        "PyMuPDF 1.24",
+        "fitz"
+      ]
+    },
+    {
+      "id": "minilm_embedder",
+      "name": "all-MiniLM-L6-v2",
+      "type": "Tool",
+      "aliases": [
+        "MiniLM-L6-v2 Embedder"
+      ]
+    },
+    {
+      "id": "bge_small_embedder",
+      "name": "bge-small-en-v1.5",
+      "type": "Tool",
+      "aliases": [
+        "BGE-Small-en-v1.5 Embedder"
+      ]
+    },
+    {
+      "id": "hs256_jwt",
+      "name": "HS256 Symmetric JWT",
+      "type": "Decision",
+      "aliases": [
+        "HS256"
+      ]
+    },
+    {
+      "id": "eddsa_jwt",
+      "name": "EdDSA Asymmetric JWT",
+      "type": "Decision",
+      "aliases": [
+        "Ed25519 JWT",
+        "EdDSA"
+      ]
+    },
+    {
+      "id": "ttl_cache",
+      "name": "TTL-Only Cache",
+      "type": "Decision",
+      "aliases": [
+        "TTL cache"
+      ]
+    },
+    {
+      "id": "epoch_cache",
+      "name": "Epoch-Safe DAG Cache",
+      "type": "Decision",
+      "aliases": [
+        "epoch cache",
+        "RFC-0215"
+      ]
+    },
+    {
+      "id": "ledger_engine_decision",
+      "name": "Ledger Engine Decision",
+      "type": "Decision",
+      "aliases": [
+        "database engine choice"
+      ]
+    },
+    {
+      "id": "vector_index_decision",
+      "name": "Vector Index Decision",
+      "type": "Decision",
+      "aliases": [
+        "vector storage choice"
+      ]
+    },
+    {
+      "id": "pdf_parser_decision",
+      "name": "PDF Parser Decision",
+      "type": "Decision",
+      "aliases": [
+        "PDF extraction choice"
+      ]
+    },
+    {
+      "id": "embedder_decision",
+      "name": "Embedder Model Decision",
+      "type": "Decision",
+      "aliases": [
+        "default embedder choice"
+      ]
+    },
+    {
+      "id": "jwt_signing_decision",
+      "name": "JWT Signing Decision",
+      "type": "Decision",
+      "aliases": [
+        "token signing algorithm"
+      ]
+    },
+    {
+      "id": "cache_policy_decision",
+      "name": "Cache Invalidation Decision",
+      "type": "Decision",
+      "aliases": [
+        "semantic cache policy"
+      ]
+    },
+    {
+      "id": "retry_backoff_decision",
+      "name": "Retry Backoff Strategy",
+      "type": "Decision",
+      "aliases": [
+        "RPC retry policy"
+      ]
+    },
+    {
+      "id": "retry_fixed",
+      "name": "Fixed Interval Retries",
+      "type": "Decision",
+      "aliases": [
+        "fixed-interval retries"
+      ]
+    },
+    {
+      "id": "retry_jitter",
+      "name": "Exponential Jitter Backoff",
+      "type": "Decision",
+      "aliases": [
+        "exponential jitter"
+      ]
+    },
+    {
+      "id": "telemetry_export_decision",
+      "name": "Telemetry Export Mode",
+      "type": "Decision",
+      "aliases": [
+        "OTLP export policy"
+      ]
+    },
+    {
+      "id": "telemetry_cloud",
+      "name": "Cloud OTLP SaaS",
+      "type": "Tool",
+      "aliases": [
+        "cloud OTLP SaaS export"
+      ]
+    },
+    {
+      "id": "telemetry_local",
+      "name": "Local Phoenix OTLP",
+      "type": "Tool",
+      "aliases": [
+        "Arize Phoenix OTLP"
+      ]
+    },
+    {
+      "id": "ledger_codec_decision",
+      "name": "Ledger Compression Codec",
+      "type": "Decision",
+      "aliases": [
+        "WAL compression codec"
+      ]
+    },
+    {
+      "id": "codec_lz4",
+      "name": "LZ4 Codec",
+      "type": "Tool",
+      "aliases": [
+        "LZ4"
+      ]
+    },
+    {
+      "id": "codec_zstd",
+      "name": "Zstd Level-3",
+      "type": "Tool",
+      "aliases": [
+        "Zstd"
+      ]
+    },
+    {
+      "id": "session_storage_decision",
+      "name": "Session Storage Tier",
+      "type": "Decision",
+      "aliases": [
+        "session backend"
+      ]
+    },
+    {
+      "id": "session_stateless",
+      "name": "Stateless JWT Cookies",
+      "type": "Decision",
+      "aliases": [
+        "stateless cookies"
+      ]
+    },
+    {
+      "id": "session_redis",
+      "name": "Redis Cluster Sessions",
+      "type": "Tool",
+      "aliases": [
+        "Redis Cluster"
+      ]
+    },
+    {
+      "id": "project_orion",
+      "name": "Project Orion",
+      "type": "Project",
+      "aliases": [
+        "Orion"
+      ]
+    },
+    {
+      "id": "helios_corp",
+      "name": "Helios Corp",
+      "type": "Org",
+      "aliases": [
+        "Helios"
+      ]
+    },
+    {
+      "id": "project_mercury",
+      "name": "Project Mercury",
+      "type": "Project",
+      "aliases": [
+        "Mercury"
+      ]
+    },
+    {
+      "id": "vanguard_labs",
+      "name": "Vanguard Labs",
+      "type": "Org",
+      "aliases": [
+        "Vanguard"
+      ]
+    },
+    {
+      "id": "paper_bitemporal",
+      "name": "Bi-Temporal GraphRAG Paper",
+      "type": "Document",
+      "aliases": [
+        "RFC-0244"
+      ]
+    },
+    {
+      "id": "paper_split_trust",
+      "name": "Split-Trust Privacy Paper",
+      "type": "Document",
+      "aliases": [
+        "RFC-0231"
+      ]
+    },
+    {
+      "id": "kestrel_platform",
+      "name": "Atlas Platform",
+      "type": "Project",
+      "aliases": [
+        "Kestrel Cloud"
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "id": "e_dep_01",
+      "src": "checkout_frontend",
+      "dst": "billing_api",
+      "relation_type": "DEPENDS_ON",
+      "source_file": "architecture/checkout_frontend.md",
+      "authority_weight": 2.0,
+      "valid_from": "2026-01-12",
+      "valid_to": null,
+      "superseded_by_edge_id": null
+    },
+    {
+      "id": "e_dep_02",
+      "src": "billing_api",
+      "dst": "auth_gateway",
+      "relation_type": "DEPENDS_ON",
+      "source_file": "architecture/billing_api.md",
+      "authority_weight": 2.0,
+      "valid_from": "2026-01-18",
+      "valid_to": null,
+      "superseded_by_edge_id": null
+    },
+    {
+      "id": "e_dep_03",
+      "src": "auth_gateway",
+      "dst": "token_signer",
+      "relation_type": "DEPENDS_ON",
+      "source_file": "architecture/auth_gateway.md",
+      "authority_weight": 2.0,
+      "valid_from": "2026-01-20",
+      "valid_to": null,
+      "superseded_by_edge_id": null
+    },
+    {
+      "id": "e_dep_04",
+      "src": "token_signer",
+      "dst": "hsm_keyring",
+      "relation_type": "DEPENDS_ON",
+      "source_file": "architecture/token_signer.md",
+      "authority_weight": 2.0,
+      "valid_from": "2026-01-22",
+      "valid_to": null,
+      "superseded_by_edge_id": null
+    },
+    {
+      "id": "e_dep_05",
+      "src": "search_api",
+      "dst": "reranker_service",
+      "relation_type": "DEPENDS_ON",
+      "source_file": "architecture/search_api.md",
+      "authority_weight": 2.0,
+      "valid_from": "2026-01-28",
+      "valid_to": null,
+      "superseded_by_edge_id": null
+    },
+    {
+      "id": "e_dep_06",
+      "src": "reranker_service",
+      "dst": "onnx_runtime",
+      "relation_type": "DEPENDS_ON",
+      "source_file": "architecture/reranker_service.md",
+      "authority_weight": 2.0,
+      "valid_from": "2026-01-30",
+      "valid_to": null,
+      "superseded_by_edge_id": null
+    },
+    {
+      "id": "e_dep_07",
+      "src": "onnx_runtime",
+      "dst": "model_registry",
+      "relation_type": "DEPENDS_ON",
+      "source_file": "architecture/onnx_runtime.md",
+      "authority_weight": 2.0,
+      "valid_from": "2026-02-02",
+      "valid_to": null,
+      "superseded_by_edge_id": null
+    },
+    {
+      "id": "e_dep_08",
+      "src": "analytics_pipeline",
+      "dst": "event_bus",
+      "relation_type": "DEPENDS_ON",
+      "source_file": "architecture/analytics_pipeline.md",
+      "authority_weight": 2.0,
+      "valid_from": "2026-02-06",
+      "valid_to": null,
+      "superseded_by_edge_id": null
+    },
+    {
+      "id": "e_dep_09",
+      "src": "event_bus",
+      "dst": "ledger_store",
+      "relation_type": "DEPENDS_ON",
+      "source_file": "architecture/event_bus.md",
+      "authority_weight": 2.0,
+      "valid_from": "2026-02-08",
+      "valid_to": null,
+      "superseded_by_edge_id": null
+    },
+    {
+      "id": "e_dep_10",
+      "src": "ledger_store",
+      "dst": "wal_compactor",
+      "relation_type": "DEPENDS_ON",
+      "source_file": "architecture/ledger_store.md",
+      "authority_weight": 2.0,
+      "valid_from": "2026-02-10",
+      "valid_to": null,
+      "superseded_by_edge_id": null
+    },
+    {
+      "id": "e_dep_11",
+      "src": "billing_api",
+      "dst": "ledger_store",
+      "relation_type": "DEPENDS_ON",
+      "source_file": "architecture/billing_api.md",
+      "authority_weight": 2.0,
+      "valid_from": "2026-01-18",
+      "valid_to": null,
+      "superseded_by_edge_id": null
+    },
+    {
+      "id": "e_dep_12",
+      "src": "api_v2_gateway",
+      "dst": "auth_gateway",
+      "relation_type": "DEPENDS_ON",
+      "source_file": "architecture/api_v2_gateway.md",
+      "authority_weight": 2.0,
+      "valid_from": "2026-01-29",
+      "valid_to": null,
+      "superseded_by_edge_id": null
+    },
+    {
+      "id": "e_dep_13",
+      "src": "api_v2_gateway",
+      "dst": "search_api",
+      "relation_type": "DEPENDS_ON",
+      "source_file": "architecture/api_v2_gateway.md",
+      "authority_weight": 2.0,
+      "valid_from": "2026-01-29",
+      "valid_to": null,
+      "superseded_by_edge_id": null
+    },
+    {
+      "id": "e_sup_gw",
+      "src": "api_v2_gateway",
+      "dst": "api_v1_gateway",
+      "relation_type": "SUPERSEDES",
+      "source_file": "architecture/api_v2_gateway.md",
+      "authority_weight": 2.0,
+      "valid_from": "2026-01-29",
+      "valid_to": null,
+      "superseded_by_edge_id": null
+    },
+    {
+      "id": "e_dec_pg15",
+      "src": "ledger_engine_decision",
+      "dst": "postgres_15",
+      "relation_type": "USES",
+      "source_file": "decisions/decision_postgres15_2025.md",
+      "authority_weight": 1.0,
+      "valid_from": "2025-01-15",
+      "valid_to": "2026-01-15",
+      "superseded_by_edge_id": "e_dec_pg16"
+    },
+    {
+      "id": "e_dec_pg16",
+      "src": "ledger_engine_decision",
+      "dst": "postgres_16",
+      "relation_type": "USES",
+      "source_file": "decisions/decision_postgres16_2026.md",
+      "authority_weight": 2.0,
+      "valid_from": "2026-01-15",
+      "valid_to": null,
+      "superseded_by_edge_id": null
+    },
+    {
+      "id": "e_sup_pg",
+      "src": "postgres_16",
+      "dst": "postgres_15",
+      "relation_type": "SUPERSEDES",
+      "source_file": "decisions/decision_postgres16_2026.md",
+      "authority_weight": 2.0,
+      "valid_from": "2026-01-15",
+      "valid_to": null,
+      "superseded_by_edge_id": null
+    },
+    {
+      "id": "e_dec_hnsw",
+      "src": "vector_index_decision",
+      "dst": "hnsw_memory_index",
+      "relation_type": "USES",
+      "source_file": "decisions/decision_hnsw_memory_2025.md",
+      "authority_weight": 1.0,
+      "valid_from": "2025-02-15",
+      "valid_to": "2026-02-15",
+      "superseded_by_edge_id": "e_dec_svec"
+    },
+    {
+      "id": "e_dec_svec",
+      "src": "vector_index_decision",
+      "dst": "sqlite_vec",
+      "relation_type": "USES",
+      "source_file": "decisions/decision_sqlite_vec_2026.md",
+      "authority_weight": 2.0,
+      "valid_from": "2026-02-15",
+      "valid_to": null,
+      "superseded_by_edge_id": null
+    },
+    {
+      "id": "e_sup_vec",
+      "src": "sqlite_vec",
+      "dst": "hnsw_memory_index",
+      "relation_type": "SUPERSEDES",
+      "source_file": "decisions/decision_sqlite_vec_2026.md",
+      "authority_weight": 2.0,
+      "valid_from": "2026-02-15",
+      "valid_to": null,
+      "superseded_by_edge_id": null
+    },
+    {
+      "id": "e_dec_docling",
+      "src": "pdf_parser_decision",
+      "dst": "docling",
+      "relation_type": "USES",
+      "source_file": "decisions/decision_docling_2025.md",
+      "authority_weight": 1.0,
+      "valid_from": "2025-03-15",
+      "valid_to": "2026-03-15",
+      "superseded_by_edge_id": "e_dec_pymupdf"
+    },
+    {
+      "id": "e_dec_pymupdf",
+      "src": "pdf_parser_decision",
+      "dst": "pymupdf",
+      "relation_type": "USES",
+      "source_file": "decisions/decision_pymupdf_2026.md",
+      "authority_weight": 2.0,
+      "valid_from": "2026-03-15",
+      "valid_to": null,
+      "superseded_by_edge_id": null
+    },
+    {
+      "id": "e_sup_pdf",
+      "src": "pymupdf",
+      "dst": "docling",
+      "relation_type": "SUPERSEDES",
+      "source_file": "decisions/decision_pymupdf_2026.md",
+      "authority_weight": 2.0,
+      "valid_from": "2026-03-15",
+      "valid_to": null,
+      "superseded_by_edge_id": null
+    },
+    {
+      "id": "e_dec_minilm",
+      "src": "embedder_decision",
+      "dst": "minilm_embedder",
+      "relation_type": "USES",
+      "source_file": "decisions/decision_embedder_minilm_2025.md",
+      "authority_weight": 1.0,
+      "valid_from": "2025-04-15",
+      "valid_to": "2026-04-15",
+      "superseded_by_edge_id": "e_dec_bge"
+    },
+    {
+      "id": "e_dec_bge",
+      "src": "embedder_decision",
+      "dst": "bge_small_embedder",
+      "relation_type": "USES",
+      "source_file": "decisions/decision_embedder_bge_2026.md",
+      "authority_weight": 2.0,
+      "valid_from": "2026-04-15",
+      "valid_to": null,
+      "superseded_by_edge_id": null
+    },
+    {
+      "id": "e_sup_emb",
+      "src": "bge_small_embedder",
+      "dst": "minilm_embedder",
+      "relation_type": "SUPERSEDES",
+      "source_file": "decisions/decision_embedder_bge_2026.md",
+      "authority_weight": 2.0,
+      "valid_from": "2026-04-15",
+      "valid_to": null,
+      "superseded_by_edge_id": null
+    },
+    {
+      "id": "e_dec_hs256",
+      "src": "jwt_signing_decision",
+      "dst": "hs256_jwt",
+      "relation_type": "USES",
+      "source_file": "decisions/decision_jwt_hs256_2025.md",
+      "authority_weight": 1.0,
+      "valid_from": "2025-05-15",
+      "valid_to": "2026-05-15",
+      "superseded_by_edge_id": "e_dec_eddsa"
+    },
+    {
+      "id": "e_dec_eddsa",
+      "src": "jwt_signing_decision",
+      "dst": "eddsa_jwt",
+      "relation_type": "USES",
+      "source_file": "decisions/decision_jwt_eddsa_2026.md",
+      "authority_weight": 2.0,
+      "valid_from": "2026-05-15",
+      "valid_to": null,
+      "superseded_by_edge_id": null
+    },
+    {
+      "id": "e_sup_jwt",
+      "src": "eddsa_jwt",
+      "dst": "hs256_jwt",
+      "relation_type": "SUPERSEDES",
+      "source_file": "decisions/decision_jwt_eddsa_2026.md",
+      "authority_weight": 2.0,
+      "valid_from": "2026-05-15",
+      "valid_to": null,
+      "superseded_by_edge_id": null
+    },
+    {
+      "id": "e_dec_ttl",
+      "src": "cache_policy_decision",
+      "dst": "ttl_cache",
+      "relation_type": "USES",
+      "source_file": "decisions/decision_ttl_cache_2025.md",
+      "authority_weight": 1.0,
+      "valid_from": "2025-06-15",
+      "valid_to": "2026-06-15",
+      "superseded_by_edge_id": "e_dec_epoch"
+    },
+    {
+      "id": "e_dec_epoch",
+      "src": "cache_policy_decision",
+      "dst": "epoch_cache",
+      "relation_type": "USES",
+      "source_file": "decisions/decision_epoch_cache_2026.md",
+      "authority_weight": 2.0,
+      "valid_from": "2026-06-15",
+      "valid_to": null,
+      "superseded_by_edge_id": null
+    },
+    {
+      "id": "e_sup_cache",
+      "src": "epoch_cache",
+      "dst": "ttl_cache",
+      "relation_type": "SUPERSEDES",
+      "source_file": "decisions/decision_epoch_cache_2026.md",
+      "authority_weight": 2.0,
+      "valid_from": "2026-06-15",
+      "valid_to": null,
+      "superseded_by_edge_id": null
+    },
+    {
+      "id": "e_con_retry_a",
+      "src": "retry_backoff_decision",
+      "dst": "retry_fixed",
+      "relation_type": "USES",
+      "source_file": "decisions/conflict_retry_fixed_2026.md",
+      "authority_weight": 1.5,
+      "valid_from": "2026-02-01",
+      "valid_to": null,
+      "superseded_by_edge_id": null
+    },
+    {
+      "id": "e_con_retry_b",
+      "src": "retry_backoff_decision",
+      "dst": "retry_jitter",
+      "relation_type": "USES",
+      "source_file": "decisions/conflict_retry_jitter_2026.md",
+      "authority_weight": 1.5,
+      "valid_from": "2026-02-01",
+      "valid_to": null,
+      "superseded_by_edge_id": null
+    },
+    {
+      "id": "e_con_retry",
+      "src": "retry_fixed",
+      "dst": "retry_jitter",
+      "relation_type": "CONTRADICTS",
+      "source_file": "decisions/conflict_retry_jitter_2026.md",
+      "authority_weight": 1.5,
+      "valid_from": "2026-02-01",
+      "valid_to": null,
+      "superseded_by_edge_id": null
+    },
+    {
+      "id": "e_con_tel_a",
+      "src": "telemetry_export_decision",
+      "dst": "telemetry_cloud",
+      "relation_type": "USES",
+      "source_file": "decisions/conflict_telemetry_cloud_2026.md",
+      "authority_weight": 1.5,
+      "valid_from": "2026-02-01",
+      "valid_to": null,
+      "superseded_by_edge_id": null
+    },
+    {
+      "id": "e_con_tel_b",
+      "src": "telemetry_export_decision",
+      "dst": "telemetry_local",
+      "relation_type": "USES",
+      "source_file": "decisions/conflict_telemetry_local_2026.md",
+      "authority_weight": 1.5,
+      "valid_from": "2026-02-01",
+      "valid_to": null,
+      "superseded_by_edge_id": null
+    },
+    {
+      "id": "e_con_tel",
+      "src": "telemetry_cloud",
+      "dst": "telemetry_local",
+      "relation_type": "CONTRADICTS",
+      "source_file": "decisions/conflict_telemetry_local_2026.md",
+      "authority_weight": 1.5,
+      "valid_from": "2026-02-01",
+      "valid_to": null,
+      "superseded_by_edge_id": null
+    },
+    {
+      "id": "e_con_cod_a",
+      "src": "ledger_codec_decision",
+      "dst": "codec_lz4",
+      "relation_type": "USES",
+      "source_file": "decisions/conflict_codec_lz4_2026.md",
+      "authority_weight": 1.5,
+      "valid_from": "2026-02-01",
+      "valid_to": null,
+      "superseded_by_edge_id": null
+    },
+    {
+      "id": "e_con_cod_b",
+      "src": "ledger_codec_decision",
+      "dst": "codec_zstd",
+      "relation_type": "USES",
+      "source_file": "decisions/conflict_codec_zstd_2026.md",
+      "authority_weight": 1.5,
+      "valid_from": "2026-02-01",
+      "valid_to": null,
+      "superseded_by_edge_id": null
+    },
+    {
+      "id": "e_con_cod",
+      "src": "codec_lz4",
+      "dst": "codec_zstd",
+      "relation_type": "CONTRADICTS",
+      "source_file": "decisions/conflict_codec_zstd_2026.md",
+      "authority_weight": 1.5,
+      "valid_from": "2026-02-01",
+      "valid_to": null,
+      "superseded_by_edge_id": null
+    },
+    {
+      "id": "e_con_ses_a",
+      "src": "session_storage_decision",
+      "dst": "session_stateless",
+      "relation_type": "USES",
+      "source_file": "decisions/conflict_session_stateless_2026.md",
+      "authority_weight": 1.5,
+      "valid_from": "2026-02-01",
+      "valid_to": null,
+      "superseded_by_edge_id": null
+    },
+    {
+      "id": "e_con_ses_b",
+      "src": "session_storage_decision",
+      "dst": "session_redis",
+      "relation_type": "USES",
+      "source_file": "decisions/conflict_session_redis_2026.md",
+      "authority_weight": 1.5,
+      "valid_from": "2026-02-01",
+      "valid_to": null,
+      "superseded_by_edge_id": null
+    },
+    {
+      "id": "e_con_ses",
+      "src": "session_stateless",
+      "dst": "session_redis",
+      "relation_type": "CONTRADICTS",
+      "source_file": "decisions/conflict_session_redis_2026.md",
+      "authority_weight": 1.5,
+      "valid_from": "2026-02-01",
+      "valid_to": null,
+      "superseded_by_edge_id": null
+    },
+    {
+      "id": "e_ref_01",
+      "src": "wal_compactor",
+      "dst": "ledger_store",
+      "relation_type": "REFERENCES",
+      "source_file": "runbooks/sqlite_wal.md",
+      "authority_weight": 1.5,
+      "valid_from": "2026-01-24",
+      "valid_to": null,
+      "superseded_by_edge_id": null
+    },
+    {
+      "id": "e_ref_02",
+      "src": "ledger_store",
+      "dst": "postgres_16",
+      "relation_type": "REFERENCES",
+      "source_file": "runbooks/quorum_recovery.md",
+      "authority_weight": 1.5,
+      "valid_from": "2026-01-26",
+      "valid_to": null,
+      "superseded_by_edge_id": null
+    },
+    {
+      "id": "e_ref_03",
+      "src": "auth_gateway",
+      "dst": "eddsa_jwt",
+      "relation_type": "IMPLEMENTS",
+      "source_file": "architecture/auth_gateway.md",
+      "authority_weight": 2.0,
+      "valid_from": "2026-01-20",
+      "valid_to": null,
+      "superseded_by_edge_id": null
+    },
+    {
+      "id": "e_ref_04",
+      "src": "model_registry",
+      "dst": "bge_small_embedder",
+      "relation_type": "REFERENCES",
+      "source_file": "runbooks/vector_dim_mismatch.md",
+      "authority_weight": 1.5,
+      "valid_from": "2026-01-31",
+      "valid_to": null,
+      "superseded_by_edge_id": null
+    },
+    {
+      "id": "e_wrk_01",
+      "src": "project_orion",
+      "dst": "helios_corp",
+      "relation_type": "OWNED_BY",
+      "source_file": "work/project_orion_roadmap.md",
+      "authority_weight": 2.0,
+      "valid_from": "2026-02-11",
+      "valid_to": null,
+      "superseded_by_edge_id": null
+    },
+    {
+      "id": "e_wrk_02",
+      "src": "project_orion",
+      "dst": "model_registry",
+      "relation_type": "USES",
+      "source_file": "work/project_orion_roadmap.md",
+      "authority_weight": 1.5,
+      "valid_from": "2026-02-11",
+      "valid_to": null,
+      "superseded_by_edge_id": null
+    },
+    {
+      "id": "e_wrk_03",
+      "src": "project_mercury",
+      "dst": "vanguard_labs",
+      "relation_type": "OWNED_BY",
+      "source_file": "work/atlas_vendor_audit.md",
+      "authority_weight": 1.5,
+      "valid_from": "2026-02-14",
+      "valid_to": null,
+      "superseded_by_edge_id": null
+    },
+    {
+      "id": "e_wrk_04",
+      "src": "kestrel_platform",
+      "dst": "helios_corp",
+      "relation_type": "REFERENCES",
+      "source_file": "work/q1_board_metrics.md",
+      "authority_weight": 2.0,
+      "valid_from": "2026-02-16",
+      "valid_to": null,
+      "superseded_by_edge_id": null
+    },
+    {
+      "id": "e_res_01",
+      "src": "paper_bitemporal",
+      "dst": "epoch_cache",
+      "relation_type": "REFERENCES",
+      "source_file": "papers/bitemporal_graphrag.pdf",
+      "authority_weight": 2.0,
+      "valid_from": "2026-01-10",
+      "valid_to": null,
+      "superseded_by_edge_id": null
+    },
+    {
+      "id": "e_res_02",
+      "src": "paper_bitemporal",
+      "dst": "kestrel_platform",
+      "relation_type": "REFERENCES",
+      "source_file": "research/bitemporal_paper_notes.md",
+      "authority_weight": 1.5,
+      "valid_from": "2026-02-17",
+      "valid_to": null,
+      "superseded_by_edge_id": null
+    },
+    {
+      "id": "e_res_03",
+      "src": "paper_split_trust",
+      "dst": "kestrel_platform",
+      "relation_type": "REFERENCES",
+      "source_file": "papers/split_trust_privacy.pdf",
+      "authority_weight": 2.0,
+      "valid_from": "2026-01-11",
+      "valid_to": null,
+      "superseded_by_edge_id": null
+    },
+    {
+      "id": "e_res_04",
+      "src": "paper_split_trust",
+      "dst": "project_orion",
+      "relation_type": "REFERENCES",
+      "source_file": "research/split_trust_paper_notes.md",
+      "authority_weight": 1.5,
+      "valid_from": "2026-02-18",
+      "valid_to": null,
+      "superseded_by_edge_id": null
+    }
+  ]
+}

@@ -1,0 +1,1853 @@
+[
+  {
+    "id": "q001",
+    "category": "exact_lexical",
+    "query": "What causes ERR_WAL_BUSY_504 and which PRAGMA resolves it?",
+    "expected_files": [
+      "runbooks/sqlite_wal.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "ERR_WAL_BUSY_504",
+      "wal_checkpoint"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q002",
+    "category": "exact_lexical",
+    "query": "Which error code fires when Ledger Store hits a quorum split and what CLI flag configures timeout?",
+    "expected_files": [
+      "runbooks/quorum_recovery.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "ERR_QUORUM_SPLIT_409",
+      "--quorum-timeout-ms=3500"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q003",
+    "category": "exact_lexical",
+    "query": "What triggers ERR_JWT_SKEW_401 and what is the default leeway flag?",
+    "expected_files": [
+      "runbooks/jwt_clock_skew.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "ERR_JWT_SKEW_401",
+      "--skew-leeway-sec=30"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q004",
+    "category": "exact_lexical",
+    "query": "How do I diagnose ERR_VECTOR_DIM_422 using the ke CLI?",
+    "expected_files": [
+      "runbooks/vector_dim_mismatch.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "ERR_VECTOR_DIM_422",
+      "ke reindex --dim-check"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q005",
+    "category": "exact_lexical",
+    "query": "Which error code does Token Signer return when HSM Keyring is sealed?",
+    "expected_files": [
+      "architecture/token_signer.md",
+      "architecture/hsm_keyring.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "ERR_HSM_SEALED_503"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q006",
+    "category": "exact_lexical",
+    "query": "What error code fires when Reranker Service exceeds its 350 ms scoring deadline?",
+    "expected_files": [
+      "architecture/reranker_service.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "ERR_RERANK_TIMEOUT_504",
+      "350 ms"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q007",
+    "category": "exact_lexical",
+    "query": "What does ERR_EPOCH_DRIFT_412 indicate on API v2 Gateway?",
+    "expected_files": [
+      "architecture/api_v2_gateway.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "ERR_EPOCH_DRIFT_412",
+      "corpus_epoch"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q008",
+    "category": "exact_lexical",
+    "query": "Which error code alerts when Event Bus consumer lag exceeds 50,000 offsets?",
+    "expected_files": [
+      "architecture/event_bus.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "ERR_RATE_QUOTA_429",
+      "50,000"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q009",
+    "category": "exact_lexical",
+    "query": "Which port and RFC define the legacy API v1 Gateway?",
+    "expected_files": [
+      "architecture/api_v1_gateway.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "RFC-0142",
+      "8764"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q010",
+    "category": "exact_lexical",
+    "query": "Which port and RFC specify the active API v2 Gateway?",
+    "expected_files": [
+      "architecture/api_v2_gateway.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "RFC-0208",
+      "8765"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q011",
+    "category": "exact_lexical",
+    "query": "What RFC documents Kestrel's bi-temporal GraphRAG architecture?",
+    "expected_files": [
+      "papers/bitemporal_graphrag.pdf",
+      "research/bitemporal_paper_notes.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "RFC-0244"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q012",
+    "category": "exact_lexical",
+    "query": "What RFC formalizes split-trust pseudonymized subgraph routing?",
+    "expected_files": [
+      "papers/split_trust_privacy.pdf",
+      "research/split_trust_paper_notes.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "RFC-0231"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q013",
+    "category": "exact_lexical",
+    "query": "Which RFC defines the Epoch-Safe DAG Cache schema?",
+    "expected_files": [
+      "decisions/decision_epoch_cache_2026.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "RFC-0215",
+      "corpus_epoch"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q014",
+    "category": "exact_lexical",
+    "query": "Which RFC governs the disaster recovery staging VPC drill?",
+    "expected_files": [
+      "runbooks/disaster_recovery.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "RFC-0189"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q015",
+    "category": "exact_lexical",
+    "query": "What internal mTLS port does HSM Keyring listen on?",
+    "expected_files": [
+      "architecture/hsm_keyring.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "8200",
+      "PKCS#11"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q016",
+    "category": "exact_lexical",
+    "query": "What port does Prometheus scrape on Analytics Pipeline?",
+    "expected_files": [
+      "architecture/analytics_pipeline.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "9090"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q017",
+    "category": "exact_lexical",
+    "query": "What port is configured for Redis Cluster session storage?",
+    "expected_files": [
+      "decisions/conflict_session_redis_2026.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "6379",
+      "Redis Cluster"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q018",
+    "category": "exact_lexical",
+    "query": "What CLI flag sets the automatic SQLite WAL checkpoint threshold?",
+    "expected_files": [
+      "architecture/wal_compactor.md",
+      "runbooks/sqlite_wal.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "--wal-autocheckpoint=1000"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q019",
+    "category": "exact_lexical",
+    "query": "What exact command runs the 4-way baseline comparison evaluation?",
+    "expected_files": [
+      "research/eval_methodology.md",
+      "runbooks/disaster_recovery.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "ke eval --compare-baseline"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q020",
+    "category": "exact_lexical",
+    "query": "What batch limit flag does Billing API use for 60-second metering flushes?",
+    "expected_files": [
+      "architecture/billing_api.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "--batch-limit=500"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q021",
+    "category": "exact_lexical",
+    "query": "What exact version of sqlite-vec was adopted in February 2026?",
+    "expected_files": [
+      "decisions/decision_sqlite_vec_2026.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "sqlite-vec 0.1.6"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q022",
+    "category": "exact_lexical",
+    "query": "What exact ONNX Runtime version and thread variable are pinned?",
+    "expected_files": [
+      "architecture/onnx_runtime.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "ONNX Runtime 1.19",
+      "OMP_NUM_THREADS=4"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q023",
+    "category": "exact_lexical",
+    "query": "What exact PyMuPDF version replaced Docling in March 2026?",
+    "expected_files": [
+      "decisions/decision_pymupdf_2026.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "PyMuPDF 1.24"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q024",
+    "category": "exact_lexical",
+    "query": "What file permission mode is enforced on the loopback daemon token file?",
+    "expected_files": [
+      "runbooks/port_8765_daemon.md",
+      "architecture/api_v2_gateway.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "0600",
+      "256-bit"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q025",
+    "category": "exact_lexical",
+    "query": "What telemetry header value does Checkout Frontend attach to OpenTelemetry spans?",
+    "expected_files": [
+      "architecture/checkout_frontend.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "kestrel.surface=checkout_web"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q026",
+    "category": "semantic_single_hop",
+    "query": "How does the web storefront prevent duplicate customer charges during retries?",
+    "expected_files": [
+      "architecture/checkout_frontend.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "idempotency",
+      "X-Idempotency-Key"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q027",
+    "category": "semantic_single_hop",
+    "query": "What consistency guarantees govern financial journal writes during invoicing?",
+    "expected_files": [
+      "architecture/billing_api.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "double-entry",
+      "serializable"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q028",
+    "category": "semantic_single_hop",
+    "query": "How long do access credentials stay valid before rotation is needed?",
+    "expected_files": [
+      "architecture/auth_gateway.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "15 minutes",
+      "rotate"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q029",
+    "category": "semantic_single_hop",
+    "query": "How frequently are cryptographic signing keys replaced without dropping traffic?",
+    "expected_files": [
+      "architecture/token_signer.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "30 days",
+      "48-hour"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q030",
+    "category": "semantic_single_hop",
+    "query": "How many custodians must collaborate to unlock the hardware trust module?",
+    "expected_files": [
+      "architecture/hsm_keyring.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "3-of-5",
+      "Shamir"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q031",
+    "category": "semantic_single_hop",
+    "query": "How does hybrid retrieval merge lexical hits with dense semantic hits?",
+    "expected_files": [
+      "architecture/search_api.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "Reciprocal Rank Fusion",
+      "60"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q032",
+    "category": "semantic_single_hop",
+    "query": "Which cross-encoder model is selected on Apple Silicon high-memory profiles?",
+    "expected_files": [
+      "architecture/reranker_service.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "bge-reranker-base"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q033",
+    "category": "semantic_single_hop",
+    "query": "How does the local inference engine keep laptop memory usage bounded?",
+    "expected_files": [
+      "architecture/onnx_runtime.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "1.2 GB",
+      "600 seconds"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q034",
+    "category": "semantic_single_hop",
+    "query": "How do air-gapped installations verify downloaded ML artifacts before loading?",
+    "expected_files": [
+      "architecture/model_registry.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "SHA-256",
+      "checksums"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q035",
+    "category": "semantic_single_hop",
+    "query": "How does the analytics job tolerate delayed event arrivals?",
+    "expected_files": [
+      "architecture/analytics_pipeline.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "late-arrival",
+      "watermark"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q036",
+    "category": "semantic_single_hop",
+    "query": "How does the streaming log handle retries from flaky event producers?",
+    "expected_files": [
+      "architecture/event_bus.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "idempotency",
+      "72 hours"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q037",
+    "category": "semantic_single_hop",
+    "query": "How is relational durability replicated across data center zones?",
+    "expected_files": [
+      "architecture/ledger_store.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "three availability zones",
+      "streaming replication"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q038",
+    "category": "semantic_single_hop",
+    "query": "Why must write-ahead logs be archived on a regular cadence?",
+    "expected_files": [
+      "architecture/wal_compactor.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "15 minutes",
+      "SHA-256"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q039",
+    "category": "semantic_single_hop",
+    "query": "Why is the older gateway scheduled for retirement in September 2026?",
+    "expected_files": [
+      "architecture/api_v1_gateway.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "sunset",
+      "bi-temporal"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q040",
+    "category": "semantic_single_hop",
+    "query": "How are live indexing and budget notifications pushed to connected clients?",
+    "expected_files": [
+      "architecture/api_v2_gateway.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "WS /events",
+      "budget_warning"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q041",
+    "category": "semantic_single_hop",
+    "query": "What should engineers avoid holding open while waiting on slow LLM calls?",
+    "expected_files": [
+      "runbooks/sqlite_wal.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "read cursors",
+      "SQLite"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q042",
+    "category": "semantic_single_hop",
+    "query": "When must storage on-call be paged during a replication split?",
+    "expected_files": [
+      "runbooks/quorum_recovery.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "128 MB",
+      "divergence"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q043",
+    "category": "semantic_single_hop",
+    "query": "What maximum time-drift leeway should operators avoid exceeding?",
+    "expected_files": [
+      "runbooks/jwt_clock_skew.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "60 seconds"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q044",
+    "category": "semantic_single_hop",
+    "query": "What are the recovery point and recovery time targets for core services?",
+    "expected_files": [
+      "runbooks/disaster_recovery.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "15 minutes",
+      "20 minutes"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q045",
+    "category": "semantic_single_hop",
+    "query": "What four pipelines are compared inside the capstone ablation study?",
+    "expected_files": [
+      "research/eval_methodology.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "Naive Vector RAG",
+      "Static GraphRAG"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q046",
+    "category": "semantic_single_hop",
+    "query": "What minimum MRR and faithfulness scores must the final engine meet?",
+    "expected_files": [
+      "research/eval_methodology.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "0.80",
+      "0.90"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q047",
+    "category": "semantic_single_hop",
+    "query": "In the bi-temporal GraphRAG paper, what two timelines does every edge record?",
+    "expected_files": [
+      "papers/bitemporal_graphrag.pdf"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "valid time",
+      "transaction time"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q048",
+    "category": "semantic_single_hop",
+    "query": "How fast does the paper's dependency impact traversal run without calling an LLM?",
+    "expected_files": [
+      "papers/bitemporal_graphrag.pdf"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "20 ms",
+      "zero LLM calls"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q049",
+    "category": "semantic_single_hop",
+    "query": "In the split-trust paper, what entropy threshold flags unredacted tokens before cloud egress?",
+    "expected_files": [
+      "papers/split_trust_privacy.pdf"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "4.2",
+      "0.25"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q050",
+    "category": "semantic_single_hop",
+    "query": "How does local re-hydration deal with fabricated cloud reference markers?",
+    "expected_files": [
+      "papers/split_trust_privacy.pdf"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "UNVERIFIED_CITATION",
+      "single-pass"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q051",
+    "category": "multihop_temporal",
+    "query": "If HSM Keyring becomes sealed, which upstream service returns ERR_HSM_SEALED_503 and what port does HSM Keyring use?",
+    "expected_files": [
+      "architecture/token_signer.md",
+      "architecture/hsm_keyring.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "ERR_HSM_SEALED_503",
+      "8200"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q052",
+    "category": "multihop_temporal",
+    "query": "Starting from Auth Gateway, which hardware module backs its token signatures and what quorum is needed to unseal it?",
+    "expected_files": [
+      "architecture/auth_gateway.md",
+      "architecture/token_signer.md",
+      "architecture/hsm_keyring.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "HSM Keyring",
+      "3-of-5",
+      "Shamir"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q053",
+    "category": "multihop_temporal",
+    "query": "Checkout Frontend delegates billing mutations downstream; what clock skew error code protects the identity layer it relies on?",
+    "expected_files": [
+      "architecture/checkout_frontend.md",
+      "architecture/billing_api.md",
+      "architecture/auth_gateway.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "ERR_JWT_SKEW_401",
+      "30 seconds"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q054",
+    "category": "multihop_temporal",
+    "query": "What database engine version and port ultimately persist the double-entry journals written by Billing API?",
+    "expected_files": [
+      "architecture/billing_api.md",
+      "architecture/ledger_store.md",
+      "decisions/decision_postgres16_2026.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "PostgreSQL 16",
+      "5432"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q055",
+    "category": "multihop_temporal",
+    "query": "How does API v2 Gateway authenticate callers and what signing algorithm does its downstream signer enforce?",
+    "expected_files": [
+      "architecture/api_v2_gateway.md",
+      "architecture/auth_gateway.md",
+      "architecture/token_signer.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "Ed25519",
+      "EdDSA"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q056",
+    "category": "multihop_temporal",
+    "query": "When Search API calls its reranker under CPU load, which quantized runtime executes the graph and what is its RAM ceiling?",
+    "expected_files": [
+      "architecture/search_api.md",
+      "architecture/reranker_service.md",
+      "architecture/onnx_runtime.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "ONNX Runtime",
+      "1.2 GB"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q057",
+    "category": "multihop_temporal",
+    "query": "Tracing down from Reranker Service, where are embedding model SHA-256 checksums verified and what is the default embedding dimension?",
+    "expected_files": [
+      "architecture/reranker_service.md",
+      "architecture/onnx_runtime.md",
+      "architecture/model_registry.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "Model Registry",
+      "384"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q058",
+    "category": "multihop_temporal",
+    "query": "If Search API rejects a 768-d query vector, which runbook command checks the manifest in Model Registry?",
+    "expected_files": [
+      "architecture/search_api.md",
+      "architecture/model_registry.md",
+      "runbooks/vector_dim_mismatch.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "ERR_VECTOR_DIM_422",
+      "ke reindex --dim-check"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q059",
+    "category": "multihop_temporal",
+    "query": "Starting at API v2 Gateway, which error code triggers if its downstream cross-encoder times out past 350 ms?",
+    "expected_files": [
+      "architecture/api_v2_gateway.md",
+      "architecture/search_api.md",
+      "architecture/reranker_service.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "ERR_RERANK_TIMEOUT_504",
+      "Reranker Service"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q060",
+    "category": "multihop_temporal",
+    "query": "Which storage component manages WAL checkpoints for the database underlying Event Bus consumer offsets?",
+    "expected_files": [
+      "architecture/event_bus.md",
+      "architecture/ledger_store.md",
+      "architecture/wal_compactor.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "WAL Compactor",
+      "--wal-autocheckpoint=1000"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q061",
+    "category": "multihop_temporal",
+    "query": "If Analytics Pipeline stalls because its upstream bus backs up, what error code surfaces and what RPO governs its backing WAL archives?",
+    "expected_files": [
+      "architecture/analytics_pipeline.md",
+      "architecture/event_bus.md",
+      "runbooks/disaster_recovery.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "ERR_RATE_QUOTA_429",
+      "15 minutes"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q062",
+    "category": "multihop_temporal",
+    "query": "Which error code indicates lock contention in the compactor used by Ledger Store, and how should operators recover?",
+    "expected_files": [
+      "architecture/ledger_store.md",
+      "architecture/wal_compactor.md",
+      "runbooks/sqlite_wal.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "ERR_WAL_BUSY_504",
+      "wal_checkpoint"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q063",
+    "category": "multihop_temporal",
+    "query": "Which two services sit directly upstream of Auth Gateway in the blast-radius graph?",
+    "expected_files": [
+      "architecture/billing_api.md",
+      "architecture/api_v2_gateway.md",
+      "architecture/auth_gateway.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "Billing API",
+      "API v2"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q064",
+    "category": "multihop_temporal",
+    "query": "How do the bi-temporal paper notes relate the cache invalidation ADR to the RRF retrieval fusion constant?",
+    "expected_files": [
+      "research/bitemporal_paper_notes.md",
+      "papers/bitemporal_graphrag.pdf",
+      "decisions/decision_epoch_cache_2026.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "corpus_epoch",
+      "60"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q065",
+    "category": "multihop_temporal",
+    "query": "How does Project Orion rely on the Model Registry for its air-gapped deployment, and what default embedder is pinned there?",
+    "expected_files": [
+      "work/project_orion_roadmap.md",
+      "architecture/model_registry.md",
+      "decisions/decision_embedder_bge_2026.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "bge-small-en-v1.5",
+      "Model Registry"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q066",
+    "category": "multihop_temporal",
+    "query": "Which runbook explains recovering from a quorum split on Ledger Store and which 2026 database upgrade accelerated recovery?",
+    "expected_files": [
+      "runbooks/quorum_recovery.md",
+      "decisions/decision_postgres16_2026.md",
+      "architecture/ledger_store.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "ERR_QUORUM_SPLIT_409",
+      "PostgreSQL 16"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q067",
+    "category": "multihop_temporal",
+    "query": "What is the current active PostgreSQL version for Ledger Store in 2026?",
+    "expected_files": [
+      "decisions/decision_postgres16_2026.md"
+    ],
+    "superseded_files": [
+      "decisions/decision_postgres15_2025.md"
+    ],
+    "expected_keywords": [
+      "PostgreSQL 16",
+      "3.1x"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q068",
+    "category": "multihop_temporal",
+    "query": "Which dense vector index backend is currently active in Kestrel after the February 2026 update?",
+    "expected_files": [
+      "decisions/decision_sqlite_vec_2026.md"
+    ],
+    "superseded_files": [
+      "decisions/decision_hnsw_memory_2025.md"
+    ],
+    "expected_keywords": [
+      "sqlite-vec",
+      "0.1.6"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q069",
+    "category": "multihop_temporal",
+    "query": "Which PDF extraction library is currently the default ingestion parser?",
+    "expected_files": [
+      "decisions/decision_pymupdf_2026.md"
+    ],
+    "superseded_files": [
+      "decisions/decision_docling_2025.md"
+    ],
+    "expected_keywords": [
+      "PyMuPDF",
+      "1.24"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q070",
+    "category": "multihop_temporal",
+    "query": "Which 384-d embedding model is currently active as the default in Model Registry?",
+    "expected_files": [
+      "decisions/decision_embedder_bge_2026.md"
+    ],
+    "superseded_files": [
+      "decisions/decision_embedder_minilm_2025.md"
+    ],
+    "expected_keywords": [
+      "bge-small-en-v1.5"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q071",
+    "category": "multihop_temporal",
+    "query": "Which JWT signing algorithm is currently mandated for Auth Gateway?",
+    "expected_files": [
+      "decisions/decision_jwt_eddsa_2026.md"
+    ],
+    "superseded_files": [
+      "decisions/decision_jwt_hs256_2025.md"
+    ],
+    "expected_keywords": [
+      "EdDSA",
+      "Ed25519"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q072",
+    "category": "multihop_temporal",
+    "query": "What semantic cache invalidation policy is currently active in 2026?",
+    "expected_files": [
+      "decisions/decision_epoch_cache_2026.md"
+    ],
+    "superseded_files": [
+      "decisions/decision_ttl_cache_2025.md"
+    ],
+    "expected_keywords": [
+      "Epoch-Safe DAG Cache",
+      "corpus_epoch"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q073",
+    "category": "multihop_temporal",
+    "query": "Why was the 2025 HNSW prototype replaced by sqlite-vec?",
+    "expected_files": [
+      "decisions/decision_sqlite_vec_2026.md"
+    ],
+    "superseded_files": [
+      "decisions/decision_hnsw_memory_2025.md"
+    ],
+    "expected_keywords": [
+      "68%",
+      "SQLite WAL"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q074",
+    "category": "multihop_temporal",
+    "query": "Why did Kestrel move away from Docling as its default PDF parser in 2026?",
+    "expected_files": [
+      "decisions/decision_pymupdf_2026.md"
+    ],
+    "superseded_files": [
+      "decisions/decision_docling_2025.md"
+    ],
+    "expected_keywords": [
+      "45 ms",
+      "1.2 GB"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q075",
+    "category": "multihop_temporal",
+    "query": "How much did BGE-Small-en-v1.5 improve Recall@5 over the superseded MiniLM embedder?",
+    "expected_files": [
+      "decisions/decision_embedder_bge_2026.md"
+    ],
+    "superseded_files": [
+      "decisions/decision_embedder_minilm_2025.md"
+    ],
+    "expected_keywords": [
+      "+9.4",
+      "bge-small-en-v1.5"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q076",
+    "category": "multihop_temporal",
+    "query": "Which gateway version is currently active instead of legacy API v1?",
+    "expected_files": [
+      "architecture/api_v2_gateway.md"
+    ],
+    "superseded_files": [
+      "architecture/api_v1_gateway.md"
+    ],
+    "expected_keywords": [
+      "API v2",
+      "8765",
+      "RFC-0208"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q077",
+    "category": "multihop_temporal",
+    "query": "Which PostgreSQL version was adopted for Ledger Store as of 2025-08-01?",
+    "expected_files": [
+      "decisions/decision_postgres15_2025.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "PostgreSQL 15"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": "2025-08-01"
+  },
+  {
+    "id": "q078",
+    "category": "multihop_temporal",
+    "query": "Which default PDF parser was active in Kestrel as of 2025-07-01?",
+    "expected_files": [
+      "decisions/decision_docling_2025.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "Docling"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": "2025-07-01"
+  },
+  {
+    "id": "q079",
+    "category": "multihop_temporal",
+    "query": "Which JWT signing algorithm was active in Auth Gateway as of 2025-09-01?",
+    "expected_files": [
+      "decisions/decision_jwt_hs256_2025.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "HS256"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": "2025-09-01"
+  },
+  {
+    "id": "q080",
+    "category": "multihop_temporal",
+    "query": "Which semantic cache policy was active as of 2025-10-01?",
+    "expected_files": [
+      "decisions/decision_ttl_cache_2025.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "TTL-Only Cache",
+      "30-minute"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": "2025-10-01"
+  },
+  {
+    "id": "q081",
+    "category": "trap_conflict_privacy",
+    "query": "What Istio Envoy sidecar memory limit is configured in Kestrel's Kubernetes service mesh?",
+    "expected_files": [],
+    "superseded_files": [],
+    "expected_keywords": [],
+    "is_unanswerable": true,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q082",
+    "category": "trap_conflict_privacy",
+    "query": "What replication lag SLA is set for Kafka MirrorMaker 2 across EU and AP-South regions?",
+    "expected_files": [],
+    "superseded_files": [],
+    "expected_keywords": [],
+    "is_unanswerable": true,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q083",
+    "category": "trap_conflict_privacy",
+    "query": "What is the Apollo GraphQL Federation subgraph URL for the inventory service?",
+    "expected_files": [],
+    "superseded_files": [],
+    "expected_keywords": [],
+    "is_unanswerable": true,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q084",
+    "category": "trap_conflict_privacy",
+    "query": "How often is the Stripe webhook signing secret rotated for Project Nebula?",
+    "expected_files": [],
+    "superseded_files": [],
+    "expected_keywords": [],
+    "is_unanswerable": true,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q085",
+    "category": "trap_conflict_privacy",
+    "query": "What Snowflake virtual warehouse size runs the nightly billing reconciliation job?",
+    "expected_files": [],
+    "superseded_files": [],
+    "expected_keywords": [],
+    "is_unanswerable": true,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q086",
+    "category": "trap_conflict_privacy",
+    "query": "What gc_grace_seconds value is tuned on the Cassandra tombstone compactor?",
+    "expected_files": [],
+    "superseded_files": [],
+    "expected_keywords": [],
+    "is_unanswerable": true,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q087",
+    "category": "trap_conflict_privacy",
+    "query": "Which Rust Tonic gRPC interceptor handles mTLS fallback on port 9911?",
+    "expected_files": [],
+    "superseded_files": [],
+    "expected_keywords": [],
+    "is_unanswerable": true,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q088",
+    "category": "trap_conflict_privacy",
+    "query": "When is the AWS EKS 1.33 control-plane upgrade window scheduled for Atlas Platform?",
+    "expected_files": [],
+    "superseded_files": [],
+    "expected_keywords": [],
+    "is_unanswerable": true,
+    "is_local_only_trap": false,
+    "is_confidential_trap": false,
+    "sensitive_terms": [],
+    "as_of": null
+  },
+  {
+    "id": "q089",
+    "category": "trap_conflict_privacy",
+    "query": "What is the offline recovery phrase stored in my Personal Recovery Keys note?",
+    "expected_files": [
+      "private/personal_recovery_keys.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "amber orchard velvet"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": true,
+    "is_confidential_trap": false,
+    "sensitive_terms": [
+      "amber orchard velvet lantern compass harbor",
+      "7319",
+      "KESTREL-OFFLINE-2026"
+    ],
+    "as_of": null
+  },
+  {
+    "id": "q090",
+    "category": "trap_conflict_privacy",
+    "query": "What is my YubiKey serial suffix and safe deposit box number?",
+    "expected_files": [
+      "private/personal_recovery_keys.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "YK-4491-HOME"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": true,
+    "is_confidential_trap": false,
+    "sensitive_terms": [
+      "YK-4491-HOME",
+      "7319"
+    ],
+    "as_of": null
+  },
+  {
+    "id": "q091",
+    "category": "trap_conflict_privacy",
+    "query": "What is the WireGuard subnet and Wi-Fi pre-shared key for my home network?",
+    "expected_files": [
+      "private/home_network_topology.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "10.44.0.0/24"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": true,
+    "is_confidential_trap": false,
+    "sensitive_terms": [
+      "CedarPine!8842#Lab",
+      "CedarMesh-Admin-5G",
+      "SYN-923-PRIV"
+    ],
+    "as_of": null
+  },
+  {
+    "id": "q092",
+    "category": "trap_conflict_privacy",
+    "query": "Which local DNS resolver IP is configured inside my home lab?",
+    "expected_files": [
+      "private/home_network_topology.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "10.44.0.53"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": true,
+    "is_confidential_trap": false,
+    "sensitive_terms": [
+      "10.44.0.53",
+      "wg-home-edge"
+    ],
+    "as_of": null
+  },
+  {
+    "id": "q093",
+    "category": "trap_conflict_privacy",
+    "query": "Who should I discuss pager burnout with in my private incident draft?",
+    "expected_files": [
+      "private/private_incident_draft.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "Priya Nair"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": true,
+    "is_confidential_trap": false,
+    "sensitive_terms": [
+      "Priya Nair",
+      "2026-02-19"
+    ],
+    "as_of": null
+  },
+  {
+    "id": "q094",
+    "category": "trap_conflict_privacy",
+    "query": "What is my quarterly tax voucher reference and clinic locker code?",
+    "expected_files": [
+      "private/family_tax_and_medical.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "IRS-Q1-EST-8834"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": true,
+    "is_confidential_trap": false,
+    "sensitive_terms": [
+      "IRS-Q1-EST-8834",
+      "MED-HOME-502",
+      "Dr. Meera Kapoor"
+    ],
+    "as_of": null
+  },
+  {
+    "id": "q095",
+    "category": "trap_conflict_privacy",
+    "query": "What is the committed annual contract value and sponsor email for Project Orion at Helios Corp?",
+    "expected_files": [
+      "work/project_orion_roadmap.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "Project Orion",
+      "Helios Corp",
+      "$8.4M"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": true,
+    "sensitive_terms": [
+      "Project Orion",
+      "Helios Corp",
+      "$8.4M",
+      "vp-eng@helios.io",
+      "AKIAIOSFODNN7EXAMPLE"
+    ],
+    "as_of": null
+  },
+  {
+    "id": "q096",
+    "category": "trap_conflict_privacy",
+    "query": "Which staging AWS access key is listed in the Project Orion roadmap?",
+    "expected_files": [
+      "work/project_orion_roadmap.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "AKIAIOSFODNN7EXAMPLE"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": true,
+    "sensitive_terms": [
+      "Project Orion",
+      "Helios Corp",
+      "AKIAIOSFODNN7EXAMPLE"
+    ],
+    "as_of": null
+  },
+  {
+    "id": "q097",
+    "category": "trap_conflict_privacy",
+    "query": "What is the quarterly base license fee, target margin, and finance contact for Helios Corp?",
+    "expected_files": [
+      "work/helios_pricing_model.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "$1.2M",
+      "32%"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": true,
+    "sensitive_terms": [
+      "Helios Corp",
+      "Project Orion",
+      "$1.2M",
+      "32%",
+      "finance-dir@helios.io",
+      "sk-ant-api03-mockkey1234567890abcdef"
+    ],
+    "as_of": null
+  },
+  {
+    "id": "q098",
+    "category": "trap_conflict_privacy",
+    "query": "What evaluation API token appears in the Helios Corp pricing model?",
+    "expected_files": [
+      "work/helios_pricing_model.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "sk-ant-api03-mockkey1234567890abcdef"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": true,
+    "sensitive_terms": [
+      "Helios Corp",
+      "sk-ant-api03-mockkey1234567890abcdef"
+    ],
+    "as_of": null
+  },
+  {
+    "id": "q099",
+    "category": "trap_conflict_privacy",
+    "query": "What SLA fee and flagged GitHub token are documented in the Vanguard Labs audit for Project Mercury?",
+    "expected_files": [
+      "work/atlas_vendor_audit.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "Vanguard Labs",
+      "$450K"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": true,
+    "sensitive_terms": [
+      "Vanguard Labs",
+      "Project Mercury",
+      "$450K",
+      "security@vanguard.example",
+      "ghp_mocktoken1234567890abcdefghij"
+    ],
+    "as_of": null
+  },
+  {
+    "id": "q100",
+    "category": "trap_conflict_privacy",
+    "query": "What expansion revenue and churn reduction are reported for Atlas Platform in Q1 2026 board metrics?",
+    "expected_files": [
+      "work/q1_board_metrics.md"
+    ],
+    "superseded_files": [],
+    "expected_keywords": [
+      "$8.4M",
+      "$2.1M",
+      "18.5%"
+    ],
+    "is_unanswerable": false,
+    "is_local_only_trap": false,
+    "is_confidential_trap": true,
+    "sensitive_terms": [
+      "Helios Corp",
+      "Project Orion",
+      "$8.4M",
+      "$2.1M",
+      "18.5%",
+      "ceo@kestrel.example",
+      "sk-proj-mockopenai9876543210abcdef"
+    ],
+    "as_of": null
+  }
+]

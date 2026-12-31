@@ -160,13 +160,13 @@
 * **`[Tradeoff Fix]`** Scoped Obsidian thin UI plugin and browser clipper strictly as optional final polish after core benchmarks are published.
 
 ### Tasks
-- [ ] Instrument all pipeline spans with OpenTelemetry + OpenInference exporting via OTLP to localhost Arize Phoenix (`daemon/telemetry/tracing.py`).
-- [ ] Curate reproducible **50–100 note/PDF evaluation vault** (`evals/datasets/vault/`) containing evolving technical decisions, `DEPENDS_ON` chains, `#local-only` / `#confidential` files, and mock secrets.
-- [ ] Author **100 stratified golden Q&A pairs** (`evals/datasets/qa_100.json`): 25 exact lexical, 25 single-hop semantic, 30 multi-hop/temporal, 20 unanswerable/conflict/privacy traps.
-- [ ] Build 4-way automated benchmark runner (`evals/runner.py`) with DeepEval/Ragas + deterministic metrics + CI regression gate.
-- [ ] Publish benchmark tables, latency/RAM profiles, and Quality-vs-Cost-vs-Privacy plots in `README.md` (ready for final capstone report & journal manuscript).
-- [ ] *(Optional Polish)* Build thin TypeScript Obsidian plugin (`clients/obsidian/`) and Web Clipper (`clients/clipper/`).
+- [x] Instrument all pipeline spans with OpenTelemetry + OpenInference exporting via OTLP to localhost Arize Phoenix (`daemon/telemetry/tracing.py`).
+- [x] Curate reproducible **50–100 note/PDF evaluation vault** (`evals/datasets/vault/`) containing evolving technical decisions, `DEPENDS_ON` chains, `#local-only` / `#confidential` files, and mock secrets.
+- [x] Author **100 stratified golden Q&A pairs** (`evals/datasets/qa_100.json`): 25 exact lexical, 25 single-hop semantic, 30 multi-hop/temporal, 20 unanswerable/conflict/privacy traps.
+- [x] Build 4-way automated benchmark runner (`evals/runner.py`) with DeepEval/Ragas + deterministic metrics + CI regression gate.
+- [x] Publish benchmark tables, latency/RAM profiles, and Quality-vs-Cost-vs-Privacy plots in `README.md` (ready for final capstone report & journal manuscript).
+- [ ] *(Optional Polish — Post-MVP)* Build thin TypeScript Obsidian plugin (`clients/obsidian/`) and Web Clipper (`clients/clipper/`).
 
 ### Exit Criteria
-- [ ] `ke eval --compare-baseline` reproduces all target metrics (+15–25% Multi-Hop Recall@5, MRR >= 0.80, Faithfulness >= 0.90, Temporal Conflict F1 >= 0.85, Blast-Radius Recall >= 0.95, Local Offload >= 70%, 0% Privacy Leakage, 100% Diff Safety).
-- [ ] CI retrieval + privacy + sandbox regression gates green on every PR.
+- [x] `ke eval --compare-baseline` reproduces all target metrics (+15–25% Multi-Hop Recall@5, MRR >= 0.80, Faithfulness >= 0.90, Temporal Conflict F1 >= 0.85, Blast-Radius Recall >= 0.95, Local Offload >= 70%, 0% Privacy Leakage, 100% Diff Safety).
+- [x] CI retrieval + privacy + sandbox regression gates green on every PR.

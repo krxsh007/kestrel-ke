@@ -1,0 +1,126 @@
+[
+  {
+    "root_entity": "hsm_keyring",
+    "max_hops": 3,
+    "expected_impacted_entities": [
+      "token_signer",
+      "auth_gateway",
+      "api_v2_gateway",
+      "billing_api"
+    ],
+    "expected_impacted_files": [
+      "architecture/api_v2_gateway.md",
+      "architecture/auth_gateway.md",
+      "architecture/billing_api.md",
+      "architecture/token_signer.md"
+    ]
+  },
+  {
+    "root_entity": "hsm_keyring",
+    "max_hops": 4,
+    "expected_impacted_entities": [
+      "token_signer",
+      "auth_gateway",
+      "api_v2_gateway",
+      "billing_api",
+      "checkout_frontend"
+    ],
+    "expected_impacted_files": [
+      "architecture/api_v2_gateway.md",
+      "architecture/auth_gateway.md",
+      "architecture/billing_api.md",
+      "architecture/checkout_frontend.md",
+      "architecture/token_signer.md"
+    ]
+  },
+  {
+    "root_entity": "token_signer",
+    "max_hops": 3,
+    "expected_impacted_entities": [
+      "auth_gateway",
+      "api_v2_gateway",
+      "billing_api",
+      "checkout_frontend"
+    ],
+    "expected_impacted_files": [
+      "architecture/api_v2_gateway.md",
+      "architecture/auth_gateway.md",
+      "architecture/billing_api.md",
+      "architecture/checkout_frontend.md"
+    ]
+  },
+  {
+    "root_entity": "auth_gateway",
+    "max_hops": 2,
+    "expected_impacted_entities": [
+      "api_v2_gateway",
+      "billing_api",
+      "checkout_frontend"
+    ],
+    "expected_impacted_files": [
+      "architecture/api_v2_gateway.md",
+      "architecture/billing_api.md",
+      "architecture/checkout_frontend.md"
+    ]
+  },
+  {
+    "root_entity": "model_registry",
+    "max_hops": 3,
+    "expected_impacted_entities": [
+      "onnx_runtime",
+      "reranker_service",
+      "search_api"
+    ],
+    "expected_impacted_files": [
+      "architecture/onnx_runtime.md",
+      "architecture/reranker_service.md",
+      "architecture/search_api.md"
+    ]
+  },
+  {
+    "root_entity": "onnx_runtime",
+    "max_hops": 2,
+    "expected_impacted_entities": [
+      "reranker_service",
+      "search_api"
+    ],
+    "expected_impacted_files": [
+      "architecture/reranker_service.md",
+      "architecture/search_api.md"
+    ]
+  },
+  {
+    "root_entity": "wal_compactor",
+    "max_hops": 3,
+    "expected_impacted_entities": [
+      "ledger_store",
+      "billing_api",
+      "event_bus",
+      "checkout_frontend",
+      "analytics_pipeline"
+    ],
+    "expected_impacted_files": [
+      "architecture/analytics_pipeline.md",
+      "architecture/billing_api.md",
+      "architecture/checkout_frontend.md",
+      "architecture/event_bus.md",
+      "architecture/ledger_store.md"
+    ]
+  },
+  {
+    "root_entity": "ledger_store",
+    "max_hops": 2,
+    "expected_impacted_entities": [
+      "billing_api",
+      "event_bus",
+      "checkout_frontend",
+      "analytics_pipeline"
+    ],
+    "expected_impacted_files": [
+      "architecture/analytics_pipeline.md",
+      "architecture/billing_api.md",
+      "architecture/checkout_frontend.md",
+      "architecture/event_bus.md"
+    ]
+  }
+]

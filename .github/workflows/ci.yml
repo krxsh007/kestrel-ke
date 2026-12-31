@@ -23,5 +23,7 @@ jobs:
         run: uv run ruff check .
       - name: Type-check with mypy
         run: uv run mypy daemon clients evals
-      - name: Run pytest
+      - name: Run pytest suite
         run: uv run pytest -v
+      - name: Run 4-way retrieval, privacy & conflict regression gate
+        run: uv run python -m evals.runner --compare-baseline --fail-on-gate
