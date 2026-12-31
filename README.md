@@ -97,3 +97,18 @@ Reproducible via `uv run kestrel eval --compare-baseline` over the bundled 54-do
 - **Cost & Local Offload:** **`81.0%`** of queries served locally or from the epoch-safe semantic cache, cutting simulated cloud spend by **`62.8%`** (`$0.9227` → `$0.3430`).
 - **Bi-Temporal & Impact Accuracy:** **`1.000`** Temporal Conflict/Supersession F1 and **`100.0%`** deterministic `DEPENDS_ON` Blast-Radius Recall in **`0.04 ms`** (`0` LLM calls).
 - **CI Regression Gate:** `.github/workflows/ci.yml` executes `ruff`, `mypy`, `pytest`, and `evals.runner --compare-baseline --fail-on-gate` on every push and pull request.
+
+---
+
+## v1.1 Engineering Tradeoff Audit & Kestrel v2.0 Architecture (Phases 7–11)
+
+While v1.1 satisfies all initial capstone SLAs, post-implementation systems auditing surfaced five concrete engineering tradeoffs—addressed in **Kestrel v2.0 (Phases 7–11)**:
+
+| Tradeoff in v1.1 | Failure Mode at Scale | Kestrel v2.0 Upgrade |
+| :--- | :--- | :--- |
+| **1. Unweighted 2-Hop BFS & Full Graph Reloads** | High-degree hub entities flood 2-hop neighborhoods; `load_from_db()` reloads all tables & compiles $O(\|V\|)$ regexes per epoch bump; no corpus-wide global synthesis. | **Bi-Temporal Personalized PageRank (T-PPR)** with hub damping ($1/\sqrt{\deg}$), incremental delta graph mutations, $O(\|Q\|)$ **Token-Trie Entity Matcher**, and **Hierarchical Graph Communities** (`mode="global"`). |
+| **2. Prose-Only Ingestion (`.md`/`.pdf`/`.txt`)** | `kestrel impact` sees Markdown specs but misses `.py`/`.ts`/`.sql`/`.toml` functions and classes implementing changed decisions. | **Polyglot AST Code Indexer** (`code_symbols`) + **Cross-Modal Code↔Doc Graph** (`IMPLEMENTS`, `CALLS`, `DEPENDS_ON`) for unified Docs + Code blast radius in `< 20 ms`. |
+| **3. Unscoped Cache & Split-Trust Async Window** | Semantic cache ignores `filters`/`as_of`/privacy scopes; freshly saved `#confidential` notes can contain unextracted codenames/tickets before async extraction runs; pseudonyms reset per turn. | **Context- & Privacy-Scoped LRU Semantic Cache**, **HMAC-SHA256 Session Pseudonyms**, **Zero-Wait Heuristic NER Guard** (codenames, tickets, hosts/IPs), and topological quasi-identifier risk scoring. |
+| **4. Single-Shot Retrieval & Static Router Weights** | Compound comparative queries (`API v1 vs API v2`) starve one side in single-vector search; static router lacks claim verification or online error calibration. | **Corrective Multi-Query Planner (CRAG)** with Sub-Query Coverage RRF, **Sentence-Level Claim Entailment Verifier**, and **Online Conformal Uncertainty Calibration**. |
+| **5. EOF-Append Diffs & Whole-File Hash Locking** | Gardener appends callouts to EOF; editing Section 1 causes false `CONFLICT` on a staged diff for Section 10; post-apply SQLite lags when watcher is off; filtered vector scans are linear. | **Section-Targeted Surgical Unified Diffs**, **Non-Overlapping Hunk Fuzzy Rebasing**, **Transactional Post-Apply Fast-Path Re-Indexing**, and **Int8 Scalar-Quantized Vector Prefilter**. |
+

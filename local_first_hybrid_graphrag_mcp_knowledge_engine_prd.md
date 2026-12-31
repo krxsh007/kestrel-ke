@@ -1,7 +1,7 @@
 # Product Requirements Document: Local-First Hybrid Knowledge Engine (GraphRAG & MCP)
 
-**Document Status:** v1.1 (Updated Capstone & Research Baseline — Tradeoffs Resolved + Novelty Extensions Added)  
-**Product Title:** Local-First Hybrid Knowledge Engine  
+**Document Status:** v2.0 (v1.1 Core Complete + Deep Systems Tradeoff Audit & v2.0 Research Extensions)  
+**Product Title:** Kestrel (`kestrel-ke`) — Local-First Hybrid Knowledge Engine  
 **Target Platforms:** macOS (Apple Silicon), Windows, Linux  
 
 ---
@@ -473,3 +473,75 @@ otlp_endpoint = "http://127.0.0.1:6006/v1/traces"
 | **Local Offload Ratio & Cost Savings** | 0% (cloud-only) | **>= 70%** local offload at $0 cloud cost via cascade + epoch cache |
 | **Privacy & Secret Leakage Rate** | Unprotected | **0%** `#local-only` egress; **0%** mapped secret/entity leakage in split-trust mode |
 | **Safe Write & Sandbox Reliability** | N/A | **100%** conflict detection & path-escape rejection; **0** silent overwrites |
+
+---
+
+## 11. Architectural Tradeoff Audit (v1.1 Post-Implementation Review)
+
+Following completion and benchmarking of Kestrel v1.1 (Phases 0–6), a rigorous systems, algorithmic, security, and scalability audit identified **five fundamental engineering tradeoffs** in the v1.1 implementation:
+
+| # | v1.1 Mechanism | Concrete Bottleneck / Failure Mode Discovered | v2.0 Resolution |
+| :--- | :--- | :--- | :--- |
+| **T-1** | **Unweighted 2-Hop BFS, Full-Table Graph Reloads & Per-Entity Regex Scans** (`graph.py`) | (a) High-degree hub entities (e.g., `"API Gateway"`, `"SQLite"`) cause **2-hop neighborhood explosion**, pulling tangential notes with equal weight to critical dependency paths.<br>(b) `load_from_db()` reloads all entities/edges ($O(\|V\|+\|E\|)$) and compiles $\|V\|$ boundary regexes ($O(\|V\|\cdot\|Q\|)$ per query) on every `graph_epoch` bump.<br>(c) Local neighborhood traversal cannot answer **corpus-wide global questions** (*"Summarize the top architectural risks across the entire repo"*). | **Incremental Delta Graph Mutations**, **Token-Trie / Automaton Entity Matcher** ($O(\|Q\|)$), **Bi-Temporal Personalized PageRank (T-PPR)** with hub-degree damping & temporal/relation conductance, and **Hierarchical Graph Community Detection + Global Map-Reduce Summaries** (`002_v2_extensions.sql`). |
+| **T-2** | **Prose-Only Ingestion (`.md`, `.pdf`, `.txt`)** (`parsers.py`, `chunker.py`) | Primary engineering persona works across **both** design docs/RFCs and source code (`.py`, `.ts`, `.js`, `.sql`, `.toml`/`.yaml`). In v1.1, `kestrel impact "Token Schema"` finds impacted Markdown notes but is **blind to source code classes/functions** implementing or calling that schema. | **Polyglot AST & Symbol Code Indexer** (`source_type = 'code'`), syntax-scoped symbol chunking, and **Cross-Modal Code↔Doc Graph Edges** (`IMPLEMENTS`, `CALLS`, `DEFINED_IN`) powering unified Docs + Code blast-radius analysis in `< 20 ms`. |
+| **T-3** | **Unscoped Semantic Cache & Async-Window / Structural Leakage in Split-Trust** (`cache.py`, `split_trust.py`) | (a) `EpochSafeSemanticCache.lookup` matches purely on query cosine similarity (`>= 0.96`) **without scoping by `filters`, `as_of`, or `privacy_level`**, risking cross-temporal (`as_of`) or cross-privacy (`exclude_local_only=True`) cache collisions.<br>(b) `SplitTrustProcessor` masks only entities already in `KnowledgeGraph` (leaving newly saved `#confidential` prose exposed before async graph extraction finishes), resets `PseudonymMap` every call (breaking multi-turn co-reference), and does not score structural quasi-identifier risk. | **Context- & Privacy-Scoped Cache Partitioning** (`scope_key = sha256(filters + as_of + privacy_ceiling)` + bounded LRU eviction), **HMAC-SHA256 Session-Consistent Pseudonyms**, **Zero-Wait Unextracted Proper-Noun/Codename/Ticket/Host NER Guard**, metric range generalization, and **Topological Quasi-Identifier Risk Scoring**. |
+| **T-4** | **Single-Shot Vector/BM25 Querying & Heuristic Uncalibrated Router** (`pipeline.py`, `router.py`) | (a) Compound comparative or multi-hop queries (*"Compare API v1 vs API v2 rate limits and list impacted billing services"*) embed poorly as a single vector, starving one side of the comparison.<br>(b) Router uncertainty uses static linear weights without post-generation claim entailment checks or online calibration against actual local SLM failures. | **Agentic Multi-Query Decomposition & Corrective RAG (CRAG) Loop** (`planner.py`), **Sentence-Level Claim & Citation Entailment Verifier** (`verifier.py` with automatic self-correction/escalation on unsupported claims), and **Online Conformal Uncertainty Calibration** over historical verification residuals. |
+| **T-5** | **Whole-File Hash Locking, Bottom-Append Gardener Diffs & Unbounded Cache/Vector Scans** (`diff_applier.py`, `workflows.py`, `vector_store.py`) | (a) Gardener workflows append callouts to EOF instead of surgical insertion at the exact section/line (`char_start`..`char_end`).<br>(b) Whole-file SHA-256 comparison rejects diffs as `CONFLICT` even when the user edited a *completely unrelated section* 200 lines away.<br>(c) Applying a diff via REST/CLI when `watcher` is off leaves SQLite stale until manual re-ingest.<br>(d) Sparse filtered vector searches scan float32 BLOBs linearly. | **Section-Targeted Surgical Unified Diffs**, **Non-Overlapping Hunk Fuzzy Rebasing** (auto-rebasing line offsets when target hunk context is untouched while still flagging true overlapping edits as `CONFLICT`), **Transactional Post-Apply Fast-Path Re-Index**, and **Int8 Scalar-Quantized Vector Prefilter**. |
+
+---
+
+## 12. Kestrel v2.0 Requirements & Schema Extensions (Phases 7–11)
+
+### 12.1 Additional Functional Requirements (v2.0)
+
+| ID | Module | Requirement | Acceptance Criteria |
+| :--- | :--- | :--- | :--- |
+| **FR-7.1** | **T-PPR & Incremental Graph** | Replace unweighted BFS ranking in `KnowledgeGraph` with **Bi-Temporal Personalized PageRank (T-PPR)** weighted by `authority_weight`, relation conductance (`DEPENDS_ON=1.0`, `SUPERSEDES=0.9`, `DECIDED_BY=0.8`, `PART_OF=0.7`, `REFERENCES=0.5`), recency decay, and hub-degree damping ($1/\sqrt{\deg}$). Support incremental `apply_block_delta` mutations and $O(\|Q\|)$ **Token-Trie Entity Matching**. | Hub nodes no longer dominate 2-hop expansion; incremental delta update mutates NetworkX in `< 5 ms` without full DB reload; entity matching scales in $O(\|Q\|)$. |
+| **FR-7.2** | **Hierarchical Graph Communities** | Partition the active knowledge graph into hierarchical communities (greedy modularity / Louvain-style partitioning) persisted in `graph_communities`, generating provenance-backed community summaries for `mode="global"` map-reduce synthesis. | `POST /query` and `search_knowledge(..., mode="global")` synthesize corpus-wide architectural themes across community summaries with citations. |
+| **FR-8.1** | **Polyglot Code AST Indexer** | Parse `.py` (via Python `ast`), `.ts`/`.tsx`/`.js`, `.sql`, and `.yaml`/`.toml` files inside `watched_dirs` into symbol-scoped blocks (`function`, `class`, `method`, `table`, `config_section`) with line/byte spans, imports, and docstrings (`source_type = "code"`). | Editing 1 function in a 20-function `.py` file re-embeds strictly 1 symbol block; syntax errors fall back cleanly to line-window chunking without crashing. |
+| **FR-8.2** | **Unified Code↔Doc Blast Radius** | Extract deterministic `IMPLEMENTS`, `CALLS`, and `DEPENDS_ON` edges linking code symbols to architecture/RFC entities. Extend `analyze_impact` to return both impacted documentation notes and impacted source code symbols/files. | Modifying or conflicting an architecture decision (e.g., `Token Schema`) deterministically surfaces both downstream `.md` specs and `.py`/`.ts` symbol implementations in `< 20 ms` (0 LLM calls). |
+| **FR-9.1** | **Context-Scoped & LRU-Bounded Semantic Cache** | Partition `semantic_cache` hits by `scope_key` encoding `(filters, as_of, allow_local_only, mode)` and enforce configurable `max_entries` LRU + TTL eviction. | A cached answer from `as_of="2025-03-01"` or `#local-only` scope never serves an unrestricted/`exclude_local_only=True` or current-time query (0 cross-scope leaks). |
+| **FR-9.2** | **Hardened Split-Trust v2** | Add HMAC-SHA256 `session_id`-keyed deterministic pseudonyms (multi-turn consistency), zero-wait regex/heuristic NER masking for unextracted codenames, ticket IDs (`PROJ-1234`), internal hostnames/IPs, and metric bucketization, plus topological quasi-identifier risk scoring in the Leakage Gate. | Unextracted confidential codenames, internal hostnames, and ticket IDs are masked even before async graph extraction runs; multi-turn queries within the same `session_id` reuse identical `[PROJECT_k]` tokens. |
+| **FR-10.1** | **Corrective Multi-Query Planner (CRAG)** | Detect comparative, multi-entity, temporal-evolution, and impact queries via `QueryPlanner`; decompose into sub-queries executed in parallel with Sub-Query Coverage RRF; trigger corrective lexical/graph expansion retry if initial retrieval support < floor. | Multi-entity comparison queries retrieve balanced evidence for **all** compared entities (`API v1` and `API v2`) rather than starving lower-norm entities. |
+| **FR-10.2** | **Claim Entailment Verifier & Conformal Calibration** | Verify generated sentences and `[file#heading]` citations against retrieved blocks (`ClaimVerifier`); strip or escalate low-support local SLM answers; calibrate `uncertainty_escalation_threshold` online via conformal quantile over recent `verification_residuals` stored in SQLite. | Unsupported/hallucinated claims or citations are caught and corrected/escalated automatically; conformal threshold adapts monotonically to observed local SLM error rate. |
+| **FR-11.1** | **Surgical AST Diffs, 3-Way Hunk Rebase & Post-Apply Sync** | Generate section-scoped Gardener diffs at exact block spans; support safe non-overlapping hunk line-offset rebasing when unrelated sections of a file changed (while rejecting overlapping edits as `CONFLICT`); run synchronous fast-path delta re-indexing immediately after `apply_diff`. | Concurrent edit to Section 1 rebases a pending diff on Section 10 cleanly; concurrent edit to Section 10 itself still triggers `CONFLICT` 100% of the time; SQLite reflects applied diff immediately. |
+| **FR-11.2** | **Int8 Vector Prefilter & 5-Way Research Benchmark** | Add `int8` scalar-quantized vector prefiltering in `VectorStore` for fast filtered cosine search and upgrade `evals/runner.py` to a **5-Way Research Ablation** (`Naive Vector` vs `Hybrid+Rerank` vs `Static GraphRAG` vs `Kestrel v1.1` vs `Kestrel v2.0`) including compound comparison, code-to-doc blast radius, and cross-scope cache trap benchmarks. | `kestrel eval --compare-baseline` outputs the 5-way comparison table proving v2.0 gains in Multi-Hop/Compound Recall@5, Code+Doc Blast-Radius Recall, and 0% cross-scope/unextracted privacy leakage. |
+
+### 12.2 SQLite Schema Migration (`002_v2_extensions.sql`)
+```sql
+CREATE TABLE IF NOT EXISTS graph_communities (
+    community_id TEXT PRIMARY KEY,
+    level INTEGER NOT NULL DEFAULT 0,
+    title TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    member_entity_ids_json TEXT NOT NULL,
+    provenance_block_ids_json TEXT NOT NULL,
+    graph_epoch INTEGER NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS code_symbols (
+    symbol_id TEXT PRIMARY KEY,
+    doc_id TEXT NOT NULL REFERENCES documents(doc_id) ON DELETE CASCADE,
+    block_id TEXT NOT NULL REFERENCES blocks(block_id) ON DELETE CASCADE,
+    symbol_name TEXT NOT NULL,
+    qualified_name TEXT NOT NULL,
+    symbol_kind TEXT NOT NULL,          -- 'function' | 'class' | 'method' | 'interface' | 'table' | 'config'
+    language TEXT NOT NULL,             -- 'python' | 'typescript' | 'javascript' | 'sql' | 'yaml' | 'toml'
+    signature TEXT,
+    imports_json TEXT NOT NULL DEFAULT '[]',
+    line_start INTEGER NOT NULL,
+    line_end INTEGER NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_code_symbols_name ON code_symbols(symbol_name);
+CREATE INDEX IF NOT EXISTS idx_code_symbols_doc ON code_symbols(doc_id);
+
+CREATE TABLE IF NOT EXISTS conformal_calibration (
+    sample_id TEXT PRIMARY KEY,
+    uncertainty_score REAL NOT NULL,
+    nonconformity_score REAL NOT NULL,  -- 1.0 - claim_support_ratio on local SLM
+    route_target TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+```

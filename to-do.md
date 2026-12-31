@@ -1,6 +1,6 @@
-# Project Roadmap & To-Do: Local-First Hybrid Knowledge Engine
+# Project Roadmap & To-Do: Kestrel (`kestrel-ke`) — Local-First Hybrid Knowledge Engine
 
-**Aligned With:** [local_first_hybrid_graphrag_mcp_knowledge_engine_prd.md](local_first_hybrid_graphrag_mcp_knowledge_engine_prd.md) (v1.1) & College Zeroth Review 30-Day Milestones (Review–1)  
+**Aligned With:** [local_first_hybrid_graphrag_mcp_knowledge_engine_prd.md](local_first_hybrid_graphrag_mcp_knowledge_engine_prd.md) (v2.0 — v1.1 Core Complete + Architectural Tradeoff Audit & Phases 7–11 Upgrades)  
 **Legend:**
 * **`[Tradeoff Fix]`** — Fixes a practical engineering, performance, schema, or security flaw from v1.0.
 * **`[Patent / Paper IP]`** — Novel technical mechanism added to strengthen journal publishability and IP defensibility *(do a formal prior-art check before any patent filing)*.
@@ -170,3 +170,80 @@
 ### Exit Criteria
 - [x] `ke eval --compare-baseline` reproduces all target metrics (+15–25% Multi-Hop Recall@5, MRR >= 0.80, Faithfulness >= 0.90, Temporal Conflict F1 >= 0.85, Blast-Radius Recall >= 0.95, Local Offload >= 70%, 0% Privacy Leakage, 100% Diff Safety).
 - [x] CI retrieval + privacy + sandbox regression gates green on every PR.
+
+---
+
+# Part II — Kestrel v2.0: Deep Tradeoff Audit & Advanced Systems Upgrades (Phases 7–11)
+
+## v1.1 Engineering Tradeoffs Identified
+1. **`[Tradeoff T-1]` Unweighted BFS Hub Explosion, Full-DB Graph Reloads & Linear Regex Entity Scans:** High-degree hub nodes flood 2-hop BFS equally with critical paths; `KnowledgeGraph.load_from_db()` reloads all tables and compiles $O(|V|)$ regexes on every epoch bump; local traversal lacks corpus-wide global synthesis.
+2. **`[Tradeoff T-2]` Prose-Only Blindness (No Source Code / Schema AST Graph):** v1.1 indexes `.md`/`.pdf`/`.txt` only, leaving `analyze_impact` blind to `.py`/`.ts`/`.sql`/`.toml` functions, classes, and schemas that actually implement changed RFC decisions.
+3. **`[Tradeoff T-3]` Unscoped Semantic Cache Collisions & Split-Trust Async-Window / Structural Leakage:** Semantic cache lookups ignore `filters`/`as_of`/`privacy_level` scopes; Split-Trust only masks entities already extracted into `KnowledgeGraph` (missing unextracted codenames/tickets/hosts in freshly saved notes) and resets pseudonyms across multi-turn sessions.
+4. **`[Tradeoff T-4]` Single-Shot Compound Query Starvation & Uncalibrated Static Router Weights:** Compound comparative queries embed poorly as a single vector, router weights are static heuristics without online conformal calibration, and local SLM answers lack sentence-level claim/citation entailment verification.
+5. **`[Tradeoff T-5]` EOF-Append Gardener Diffs, False Whole-File Conflicts & Linear Filtered Vector Scans:** Gardener appends callouts to EOF instead of target sections; non-overlapping edits in unrelated sections trigger false `CONFLICT`s; applying a diff when watcher is off leaves SQLite stale; sparse filtered vector searches linearly scan float32 BLOBs.
+
+---
+
+## Phase 7 (Stage 7): Bi-Temporal Personalized PageRank (T-PPR), Incremental Graph, Trie Matcher & Global Communities
+
+### Upgrades (`[Tradeoff Fix T-1]` + `[Patent / Paper IP]`)
+- [ ] Add SQLite migration `002_v2_extensions.sql` (`graph_communities`, `code_symbols`, `conformal_calibration`, plus `scope_key`/`privacy_level`/`last_accessed_at` support for `semantic_cache` via migration runner in `daemon/storage/db.py`).
+- [ ] Implement $O(|Q|)$ token-trie / automaton entity matcher (`daemon/retrieval/entity_trie.py`) and incremental delta graph updates (`apply_block_delta`) in `daemon/retrieval/graph.py`.
+- [ ] Implement **Bi-Temporal Personalized PageRank (T-PPR)** (`traverse_tppr` in `daemon/retrieval/graph.py`) with hub-degree damping ($1/\sqrt{\deg}$), relation conductance weights, authority weights, and recency decay, wired into `HybridRetrievalPipeline`.
+- [ ] Implement hierarchical graph community detection (modularity partitioning) + provenance-backed community summarizer (`daemon/retrieval/communities.py`) supporting `mode="global"` in `HybridRetrievalPipeline`, REST `POST /query`, and MCP `search_knowledge`.
+
+### Exit Criteria
+- [ ] High-signal tests prove T-PPR ranks specific dependency paths strictly above noisy high-degree hub neighbors, incremental graph delta updates mutate NetworkX in `< 5 ms` without full reload, and `mode="global"` synthesizes cross-community summaries with provenance.
+
+---
+
+## Phase 8 (Stage 8): Polyglot Code & Schema AST Indexer + Unified Code↔Doc Blast Radius
+
+### Upgrades (`[Tradeoff Fix T-2]` + `[Patent / Paper IP]`)
+- [ ] Implement polyglot AST & symbol code parser (`daemon/ingestion/code_ast.py`) supporting `.py` (Python `ast`), `.ts`/`.tsx`/`.js`, `.sql`, and `.yaml`/`.toml`, extracting symbol-scoped blocks (`function`, `class`, `method`, `interface`, `table`, `config`) with exact line spans, signatures, and imports.
+- [ ] Integrate `source_type = "code"` and `code_symbols` persistence + Code↔Doc deterministic linker (`IMPLEMENTS`, `CALLS`, `DEPENDS_ON` edges linking code symbols to canonical entities and imported modules) into `daemon/ingestion/parsers.py` and `daemon/ingestion/delta.py`.
+- [ ] Upgrade `KnowledgeGraph.analyze_impact` and MCP `analyze_impact` / `GET /graph/impact/{entity}` to return unified Docs + Code blast-radius results (including impacted `symbol_name`, `symbol_kind`, `line_start`–`line_end`).
+
+### Exit Criteria
+- [ ] Editing 1 function in a multi-function `.py` file re-embeds strictly 1 symbol block; `analyze_impact` on an architecture decision deterministically surfaces both downstream `.md` specs and `.py`/`.ts` implementing functions in `< 20 ms` (`0` LLM calls).
+
+---
+
+## Phase 9 (Stage 9): Hardened Split-Trust v2 & Context/Privacy-Scoped LRU Semantic Cache
+
+### Upgrades (`[Tradeoff Fix T-3]` + `[Patent / Paper IP]`)
+- [ ] Upgrade `EpochSafeSemanticCache` (`daemon/routing/cache.py`) with `scope_key` partitioning (`filters`, `as_of`, `privacy_ceiling`, `mode`), `#local-only` cache isolation, and bounded `max_entries` LRU + TTL eviction.
+- [ ] Upgrade `SplitTrustProcessor` (`daemon/routing/split_trust.py`) with:
+  - [ ] HMAC-SHA256 `session_id`-keyed deterministic pseudonyms for multi-turn consistency
+  - [ ] Zero-wait heuristic NER & pattern guard catching unextracted codenames, ticket IDs (`ENG-1234`), internal hostnames/IPs, and Slack/user handles even before async graph extraction runs
+  - [ ] Optional metric range bucketization (`$4.2M` -> `[METRIC_1]`) and topological quasi-identifier risk scoring in `evaluate_leakage_gate`.
+
+### Exit Criteria
+- [ ] Cross-scope cache trap tests prove `0` false cache hits across differing `as_of` dates or `exclude_local_only` filters; unextracted confidential codenames/tickets/hosts have `0%` leakage in outbound cloud payloads; same `session_id` preserves identical pseudonyms across turns.
+
+---
+
+## Phase 10 (Stage 10): Corrective Multi-Query Decomposition (CRAG), Claim Verifier & Conformal Calibration
+
+### Upgrades (`[Tradeoff Fix T-4]` + `[Patent / Paper IP]`)
+- [ ] Implement Multi-Query Planner & Corrective RAG loop (`daemon/retrieval/planner.py`): decomposes comparative (`X vs Y`), multi-entity, and temporal-evolution queries into parallel sub-queries with Sub-Query Coverage RRF, plus automatic corrective expansion retry when initial retrieval support is low.
+- [ ] Implement Sentence-Level Claim & Citation Entailment Verifier (`daemon/routing/verifier.py`): verifies generated claims and `[file#heading]` citations against retrieved chunks, stripping unsupported citations/claims or triggering corrective escalation.
+- [ ] Implement Online Conformal Uncertainty Calibrator (`daemon/routing/conformal.py`) backed by `conformal_calibration` in SQLite, dynamically calibrating `HybridCascadeRouter` escalation thresholds to bound local hallucination risk under budget constraints.
+
+### Exit Criteria
+- [ ] Compound comparison queries (`API v1 vs API v2`) retrieve balanced top-K evidence for both sides; hallucinated local SLM claims/citations are flagged by `ClaimVerifier` and escalated/cleaned; conformal quantile adapts deterministically to recorded nonconformity scores.
+
+---
+
+## Phase 11 (Stage 11): Surgical AST Diffs, Non-Overlapping Hunk Rebase, Int8 Vector Prefilter & 5-Way Benchmark
+
+### Upgrades (`[Tradeoff Fix T-5]` + `[Patent / Paper IP]`)
+- [ ] Upgrade `SandboxedDiffApplier` (`daemon/agents/diff_applier.py`) and `GardenerWorkflows` (`daemon/agents/workflows.py`) with:
+  - [ ] Section/line-targeted surgical unified diffs using block `char_start`..`char_end`
+  - [ ] Non-overlapping hunk fuzzy line-offset rebasing (cleanly rebasing a diff on Section B when Section A was edited concurrently, while strictly marking overlapping edits on Section B as `CONFLICT`)
+  - [ ] Synchronous post-apply fast-path delta re-indexing so SQLite/FTS5/vectors reflect approved edits immediately.
+- [ ] Add `int8` scalar-quantized vector prefiltering in `daemon/storage/vector_store.py` for fast filtered cosine search at scale.
+- [ ] Upgrade `evals/datasets/` and `evals/runner.py` to a **5-Way Quantitative Research Ablation** (`Naive Vector RAG` vs `Hybrid+Rerank` vs `Static GraphRAG` vs `Kestrel v1.1` vs `Kestrel v2.0`) testing compound queries, Code↔Doc blast radius, T-PPR vs BFS hub resistance, and cross-scope privacy traps, and publish updated results in `README.md`.
+
+### Exit Criteria
+- [ ] Concurrent non-overlapping section edits rebase cleanly with `.bak` backup while overlapping edits return `CONFLICT` 100% of the time; approved diffs immediately update SQLite; `kestrel eval --compare-baseline` passes all v2.0 5-way regression gates with `ruff`, `mypy`, and `pytest` 100% green.
