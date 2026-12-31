@@ -277,15 +277,16 @@ def create_app(
             )
             extraction_queue: asyncio.Queue[str] = asyncio.Queue()
             query_active_event = asyncio.Event()
+            graph = KnowledgeGraph()
+            await graph.load_from_db(db)
             ingestion_engine = DeltaIngestionEngine(
                 db=db,
                 sandbox=sandbox,
                 embedder=active_embedder,
                 config=cfg,
                 extraction_queue=extraction_queue,
+                graph=graph,
             )
-            graph = KnowledgeGraph()
-            await graph.load_from_db(db)
             hybrid_retriever = HybridRetriever(
                 db=db,
                 embedder=active_embedder,

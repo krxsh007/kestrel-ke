@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 import re
+import sqlite3
 import time
 from collections import deque
 from collections.abc import Mapping, Sequence
@@ -34,6 +35,7 @@ RELATION_CONDUCTANCE: dict[str, float] = {
 _DEFAULT_RELATION_CONDUCTANCE = 0.50
 _TPPR_INCOMING_FACTOR = 0.85
 _TPPR_CONVERGENCE_EPS = 1e-6
+_IMPACT_RELATION_TYPES: frozenset[str] = frozenset({"DEPENDS_ON", "IMPLEMENTS", "CALLS"})
 
 
 @dataclass(frozen=True)
@@ -94,11 +96,15 @@ class ImpactedNode:
     file_path: str | None
     heading_path: str | None
     citation: str | None
+    relation_type: str = "DEPENDS_ON"
+    symbol_kind: str | None = None
+    line_start: int | None = None
+    line_end: int | None = None
 
 
 @dataclass(frozen=True)
 class BlastRadiusResult:
-    """Deterministic zero-LLM blast-radius analysis over DEPENDS_ON edges."""
+    """Deterministic zero-LLM blast-radius analysis over impact edges."""
 
     root_query: str
     root_entity_ids: list[str]
@@ -317,6 +323,7 @@ class KnowledgeGraph:
         self._name_to_entity_id: dict[str, str] = {}
         self._block_to_entities: dict[str, set[str]] = {}
         self._block_to_edges: dict[str, list[GraphEdge]] = {}
+        self._block_to_symbol: dict[str, tuple[str, str, int, int]] = {}
         self._trie = _TokenTrie()
 
     async def load_from_db(self, db: DatabaseManager) -> None:
@@ -415,6 +422,22 @@ class KnowledgeGraph:
             linked.add(edge.dst_entity_id)
             block_to_edges.setdefault(edge.source_block_id, []).append(edge)
 
+        block_to_symbol: dict[str, tuple[str, str, int, int]] = {}
+        try:
+            symbol_rows = await db.fetch_all(
+                "SELECT block_id, qualified_name, symbol_kind, line_start, line_end "
+                "FROM code_symbols"
+            )
+        except sqlite3.OperationalError:
+            symbol_rows = []
+        for row in symbol_rows:
+            block_to_symbol[str(row["block_id"])] = (
+                str(row["qualified_name"]),
+                str(row["symbol_kind"]),
+                int(row["line_start"]),
+                int(row["line_end"]),
+            )
+
         # Swap all in-memory structures together so concurrent reads stay consistent.
         self.graph = graph
         self._entities = entities
@@ -422,6 +445,7 @@ class KnowledgeGraph:
         self._name_to_entity_id = name_to_entity_id
         self._block_to_entities = block_to_entities
         self._block_to_edges = block_to_edges
+        self._block_to_symbol = block_to_symbol
         self._trie = trie
 
     def _unregister_entity_names(self, entity: GraphEntity) -> None:
@@ -478,6 +502,7 @@ class KnowledgeGraph:
 
         # 1. Remove edges sourced from invalidated/deleted blocks.
         for block_id in removed_block_ids:
+            self._block_to_symbol.pop(block_id, None)
             old_edges = self._block_to_edges.pop(block_id, None)
             self._block_to_entities.pop(block_id, None)
             if not old_edges:
@@ -1013,7 +1038,7 @@ class KnowledgeGraph:
         max_hops: int = 3,
         active_only: bool = True,
     ) -> BlastRadiusResult:
-        """Deterministically trace dependents via incoming ``DEPENDS_ON`` edges."""
+        """Deterministically trace dependents via incoming impact edges."""
         start_ns = time.perf_counter_ns()
 
         resolved_eid = self.find_entity_id(entity_or_block_id)
@@ -1065,7 +1090,7 @@ class KnowledgeGraph:
                 edge_obj: GraphEdge | None = data.get("edge")
                 if edge_obj is None:
                     continue
-                if edge_obj.relation_type.upper() != "DEPENDS_ON":
+                if edge_obj.relation_type.upper() not in _IMPACT_RELATION_TYPES:
                     continue
                 if active_only and not self.is_edge_active(edge_obj):
                     continue
@@ -1088,6 +1113,7 @@ class KnowledgeGraph:
                 if parent_chain_idx is not None:
                     extended_indices.add(parent_chain_idx)
 
+                symbol_meta = self._block_to_symbol.get(edge.source_block_id)
                 impacted_nodes.append(
                     ImpactedNode(
                         entity_id=dep_entity.entity_id,
@@ -1099,6 +1125,10 @@ class KnowledgeGraph:
                         file_path=edge.file_path,
                         heading_path=edge.heading_path,
                         citation=_format_citation(edge.file_path, edge.heading_path),
+                        relation_type=edge.relation_type,
+                        symbol_kind=symbol_meta[1] if symbol_meta is not None else None,
+                        line_start=symbol_meta[2] if symbol_meta is not None else None,
+                        line_end=symbol_meta[3] if symbol_meta is not None else None,
                     )
                 )
                 queue.append((dependent_id, hop_distance, new_chain, chain_idx))

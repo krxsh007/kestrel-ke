@@ -16,10 +16,17 @@ import yaml
 from markdown_it import MarkdownIt
 
 from daemon.config import PrivacyLevel
+from daemon.ingestion.code_ast import (
+    CODE_EXTENSIONS,
+    ExtractedCodeSymbol,
+    parse_code_symbols,
+)
 
-SourceType = Literal["markdown", "pdf", "txt", "web_clip"]
+SourceType = Literal["markdown", "pdf", "txt", "web_clip", "code"]
 
-SUPPORTED_EXTENSIONS: frozenset[str] = frozenset({".md", ".markdown", ".pdf", ".txt"})
+SUPPORTED_EXTENSIONS: frozenset[str] = frozenset(
+    {".md", ".markdown", ".pdf", ".txt", ".py", ".ts", ".tsx", ".js", ".jsx", ".sql"}
+)
 
 _PRIVACY_RANK: dict[PrivacyLevel, int] = {
     "standard": 0,
@@ -77,6 +84,7 @@ class ParsedDocument:
     tags: list[str]
     doc_timestamp: str | None
     privacy_level: PrivacyLevel
+    code_symbols: tuple[ExtractedCodeSymbol, ...] = ()
 
 
 def _sha256_hex(data: bytes) -> str:
@@ -509,10 +517,55 @@ def parse_text(
     )
 
 
+def parse_code_file(
+    text: str, path: str, *, raw_bytes: bytes | None = None
+) -> ParsedDocument:
+    """Parse a source code or config file into symbol-scoped sections."""
+    digest_bytes = raw_bytes if raw_bytes is not None else text.encode("utf-8")
+    file_hash = _sha256_hex(digest_bytes)
+    suffix = Path(path).suffix.lower()
+    language = CODE_EXTENSIONS.get(suffix, "")
+    title = Path(path).stem or path
+
+    symbols = parse_code_symbols(text, path)
+    sections = [
+        ParsedSection(
+            heading_path=sym.qualified_name,
+            content=sym.content,
+            char_start=sym.char_start,
+            char_end=sym.char_end,
+        )
+        for sym in symbols
+        if sym.content.strip()
+    ]
+
+    # Scan raw source text so triple-backtick examples in docstrings do not hide markers.
+    raw_tags = [m.group(1).lower() for m in _INLINE_TAG_RE.finditer(text)]
+    tags = _dedupe_preserve_order(raw_tags)
+    wikilinks = _dedupe_preserve_order([m.group(1).strip() for m in _WIKILINK_RE.finditer(text)])
+    privacy_level = _classify_privacy(tags)
+    frontmatter: dict[str, Any] = {"language": language} if language else {}
+
+    return ParsedDocument(
+        path=path,
+        source_type="code",
+        title=title,
+        raw_text=text,
+        file_hash=file_hash,
+        sections=sections,
+        frontmatter=frontmatter,
+        wikilinks=wikilinks,
+        tags=tags,
+        doc_timestamp=None,
+        privacy_level=privacy_level,
+        code_symbols=tuple(symbols),
+    )
+
+
 def parse_file(path: Path) -> ParsedDocument:
     """Dispatch parsing based on file extension."""
     suffix = path.suffix.lower()
-    if suffix not in SUPPORTED_EXTENSIONS:
+    if suffix not in SUPPORTED_EXTENSIONS and suffix not in CODE_EXTENSIONS:
         raise ParseError(f"Unsupported file extension {suffix!r} for {path}")
 
     if suffix == ".pdf":
@@ -530,6 +583,8 @@ def parse_file(path: Path) -> ParsedDocument:
 
     if suffix in (".md", ".markdown"):
         return parse_markdown(text, str(path), raw_bytes=raw_bytes)
+    if suffix in CODE_EXTENSIONS:
+        return parse_code_file(text, str(path), raw_bytes=raw_bytes)
     return parse_text(text, str(path), raw_bytes=raw_bytes)
 
 

@@ -6,6 +6,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import sqlite3
 import time
 import uuid
@@ -14,10 +15,11 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from daemon.config import EngineConfig, PrivacyLevel
 from daemon.ingestion.chunker import BlockCandidate, chunk_document
+from daemon.ingestion.code_ast import ExtractedCodeSymbol, normalize_identifier_phrase
 from daemon.ingestion.parsers import (
     SUPPORTED_EXTENSIONS,
     ParsedDocument,
@@ -30,11 +32,18 @@ from daemon.retrieval.embedder import BaseEmbedder
 from daemon.storage.db import DatabaseManager
 from daemon.storage.vector_store import VectorStore
 
+if TYPE_CHECKING:
+    from daemon.retrieval.graph import KnowledgeGraph
+
 logger = logging.getLogger(__name__)
 
 IngestionStatus = Literal["indexed", "unchanged", "error", "deleted"]
 
 _SQLITE_IN_CHUNK_SIZE = 500
+_WHITESPACE_RE = re.compile(r"\s+")
+_DOC_DEPENDENCY_TYPES: frozenset[str] = frozenset({"Decision", "Project", "Tool", "Concept"})
+_PART_HEADING_PREFIX_RE = re.compile(r"^(.*) \[part \d+\]$")
+_QUALIFIED_SPLIT_RE = re.compile(r"(?:\.|::)")
 
 _PRIVACY_RANK: dict[PrivacyLevel, int] = {
     "standard": 0,
@@ -119,6 +128,411 @@ def _path_exists(path_str: str) -> bool:
     return Path(path_str).exists()
 
 
+def _normalize_entity_key(value: str) -> str:
+    """Normalize an entity name or alias for deterministic case-insensitive lookup."""
+    return _WHITESPACE_RE.sub(" ", value.strip().lower())
+
+
+def _parse_aliases_json(raw: Any) -> list[str]:
+    """Decode an ``aliases_json`` column into a list of non-empty strings."""
+    if not raw or not isinstance(raw, str):
+        return []
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError:
+        return []
+    if not isinstance(parsed, list):
+        return []
+    return [str(item).strip() for item in parsed if str(item).strip()]
+
+
+def _has_table(conn: sqlite3.Connection, table_name: str) -> bool:
+    """Return True when ``table_name`` exists in the SQLite schema."""
+    row = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+        (table_name,),
+    ).fetchone()
+    return row is not None
+
+
+def _contains_term_boundary(haystack: str, needle: str) -> bool:
+    """Return True if normalized ``needle`` appears on word boundaries in ``haystack``."""
+    if len(needle) < 3 or not haystack:
+        return False
+    pattern = rf"(?<![a-z0-9_]){re.escape(needle)}(?![a-z0-9_])"
+    return re.search(pattern, haystack) is not None
+
+
+def _match_symbols_to_blocks(
+    symbols: Sequence[ExtractedCodeSymbol],
+    committed_blocks: Sequence[sqlite3.Row],
+) -> list[tuple[ExtractedCodeSymbol, str]]:
+    """Pair each extracted code symbol with its committed SQLite ``block_id``."""
+    by_heading: dict[str, deque[str]] = defaultdict(deque)
+    by_base_heading: dict[str, str] = {}
+    block_spans: list[tuple[str, int, int]] = []
+
+    for row in committed_blocks:
+        block_id = str(row["block_id"])
+        heading = str(row["heading_path"])
+        by_heading[heading].append(block_id)
+        part_match = _PART_HEADING_PREFIX_RE.match(heading)
+        if part_match is not None:
+            by_base_heading.setdefault(part_match.group(1), block_id)
+        if row["char_start"] is not None and row["char_end"] is not None:
+            block_spans.append((block_id, int(row["char_start"]), int(row["char_end"])))
+
+    matched: list[tuple[ExtractedCodeSymbol, str]] = []
+    for sym in symbols:
+        if not sym.content.strip():
+            continue
+        exact_bucket = by_heading.get(sym.qualified_name)
+        if exact_bucket:
+            matched.append((sym, exact_bucket.popleft()))
+            continue
+        part_bid = by_base_heading.get(sym.qualified_name)
+        if part_bid is not None:
+            matched.append((sym, part_bid))
+            continue
+        fallback_bid: str | None = None
+        for bid, c_start, c_end in block_spans:
+            if c_start <= sym.char_start < c_end or (
+                sym.char_start <= c_start < sym.char_end
+            ):
+                fallback_bid = bid
+                break
+        if fallback_bid is not None:
+            matched.append((sym, fallback_bid))
+    return matched
+
+
+def _load_entity_indices(
+    conn: sqlite3.Connection,
+) -> tuple[
+    dict[str, tuple[str, str, str, list[str]]],
+    dict[str, str],
+    dict[str, list[tuple[str, str]]],
+    list[tuple[str, str, str]],
+]:
+    """Load entities and build normalized lookup indices for deterministic linking."""
+    rows = conn.execute(
+        "SELECT entity_id, canonical_name, entity_type, aliases_json FROM entities"
+    ).fetchall()
+
+    by_id: dict[str, tuple[str, str, str, list[str]]] = {}
+    by_canonical: dict[str, str] = {}
+    by_key: dict[str, list[tuple[str, str]]] = defaultdict(list)
+    dep_targets: list[tuple[str, str, str]] = []
+
+    def _register(key: str, entity_id: str, entity_type: str) -> None:
+        norm = _normalize_entity_key(key)
+        if not norm:
+            return
+        bucket = by_key[norm]
+        if not any(existing_id == entity_id for existing_id, _ in bucket):
+            bucket.append((entity_id, entity_type))
+
+    for row in rows:
+        entity_id = str(row["entity_id"])
+        canonical_name = str(row["canonical_name"])
+        entity_type = str(row["entity_type"])
+        aliases = _parse_aliases_json(row["aliases_json"])
+
+        by_id[entity_id] = (canonical_name, entity_type, str(row["aliases_json"] or "[]"), aliases)
+        by_canonical[_normalize_entity_key(canonical_name)] = entity_id
+
+        _register(canonical_name, entity_id, entity_type)
+        phrase = normalize_identifier_phrase(canonical_name)
+        if phrase:
+            _register(phrase, entity_id, entity_type)
+        parts = _QUALIFIED_SPLIT_RE.split(canonical_name)
+        if len(parts) > 1 and parts[-1]:
+            _register(parts[-1], entity_id, entity_type)
+            tail_phrase = normalize_identifier_phrase(parts[-1])
+            if tail_phrase:
+                _register(tail_phrase, entity_id, entity_type)
+
+        for alias in aliases:
+            _register(alias, entity_id, entity_type)
+            alias_phrase = normalize_identifier_phrase(alias)
+            if alias_phrase:
+                _register(alias_phrase, entity_id, entity_type)
+
+        if entity_type in _DOC_DEPENDENCY_TYPES:
+            norm_canon = _normalize_entity_key(canonical_name)
+            if len(norm_canon) >= 3:
+                dep_targets.append((entity_id, norm_canon, entity_type))
+
+    return by_id, by_canonical, by_key, dep_targets
+
+
+def _resolve_target_entities(
+    raw_name: str,
+    by_key: dict[str, list[tuple[str, str]]],
+    *,
+    exclude_entity_id: str,
+) -> list[str]:
+    """Resolve a reference or call identifier to matching existing entity IDs."""
+    candidates: list[str] = []
+    seen: set[str] = set()
+    lookup_keys = [
+        _normalize_entity_key(raw_name),
+        _normalize_entity_key(normalize_identifier_phrase(raw_name)),
+    ]
+    parts = _QUALIFIED_SPLIT_RE.split(raw_name.strip())
+    if len(parts) > 1 and parts[-1]:
+        lookup_keys.append(_normalize_entity_key(parts[-1]))
+        lookup_keys.append(_normalize_entity_key(normalize_identifier_phrase(parts[-1])))
+
+    for key in lookup_keys:
+        if not key:
+            continue
+        for entity_id, _etype in by_key.get(key, ()):
+            if entity_id != exclude_entity_id and entity_id not in seen:
+                seen.add(entity_id)
+                candidates.append(entity_id)
+    return candidates
+
+
+def _insert_active_edge_if_missing(
+    conn: sqlite3.Connection,
+    *,
+    src_entity_id: str,
+    dst_entity_id: str,
+    relation_type: str,
+    source_block_id: str,
+    now: str,
+) -> bool:
+    """Insert an active edge unless an identical active edge already exists."""
+    if src_entity_id == dst_entity_id:
+        return False
+    existing = conn.execute(
+        "SELECT 1 FROM edges WHERE src_entity_id = ? AND dst_entity_id = ? "
+        "AND relation_type = ? AND source_block_id = ? "
+        "AND valid_to IS NULL AND superseded_by_edge_id IS NULL LIMIT 1",
+        (src_entity_id, dst_entity_id, relation_type, source_block_id),
+    ).fetchone()
+    if existing is not None:
+        return False
+    conn.execute(
+        "INSERT INTO edges("
+        "edge_id, src_entity_id, dst_entity_id, relation_type, source_block_id, "
+        "weight, authority_weight, valid_from, valid_to, ingested_at, "
+        "superseded_by_edge_id, created_at"
+        ") VALUES (?, ?, ?, ?, ?, 1.0, 1.0, ?, NULL, ?, NULL, ?)",
+        (
+            str(uuid.uuid4()),
+            src_entity_id,
+            dst_entity_id,
+            relation_type,
+            source_block_id,
+            now,
+            now,
+            now,
+        ),
+    )
+    return True
+
+
+def _persist_and_link_code_symbols(
+    conn: sqlite3.Connection,
+    doc_id: str,
+    symbol_pairs: Sequence[tuple[ExtractedCodeSymbol, str]],
+    now: str,
+) -> bool:
+    """Persist ``code_symbols`` rows and create deterministic Code↔Doc graph edges."""
+    if not _has_table(conn, "code_symbols"):
+        return False
+
+    conn.execute("DELETE FROM code_symbols WHERE doc_id = ?", (doc_id,))
+    if not symbol_pairs:
+        return False
+
+    graph_changed = False
+    for sym, block_id in symbol_pairs:
+        conn.execute(
+            "INSERT INTO code_symbols("
+            "symbol_id, doc_id, block_id, symbol_name, qualified_name, symbol_kind, "
+            "language, signature, imports_json, line_start, line_end, updated_at"
+            ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                str(uuid.uuid4()),
+                doc_id,
+                block_id,
+                sym.symbol_name,
+                sym.qualified_name,
+                sym.symbol_kind,
+                sym.language,
+                sym.signature,
+                json.dumps(list(sym.imports)),
+                sym.line_start,
+                sym.line_end,
+                now,
+            ),
+        )
+
+    by_id, by_canonical, by_key, dep_targets = _load_entity_indices(conn)
+
+    # First pass: upsert canonical entities for every symbol in this file so
+    # intra-file CALLS/IMPLEMENTS links resolve on the first ingestion pass.
+    sym_entity_ids: list[str] = []
+    for sym, _block_id in symbol_pairs:
+        canon_key = _normalize_entity_key(sym.qualified_name)
+        desired_aliases: list[str] = []
+        phrase = normalize_identifier_phrase(sym.symbol_name)
+        if phrase and _normalize_entity_key(phrase) != canon_key:
+            desired_aliases.append(phrase)
+        if sym.symbol_name and _normalize_entity_key(sym.symbol_name) != canon_key:
+            desired_aliases.append(sym.symbol_name)
+
+        existing_eid = by_canonical.get(canon_key)
+        if existing_eid is not None:
+            canon_name, entity_type, _raw_aliases, current_aliases = by_id[existing_eid]
+            merged = list(current_aliases)
+            alias_added = False
+            lower_existing = {_normalize_entity_key(a) for a in merged}
+            for alias in desired_aliases:
+                norm_alias = _normalize_entity_key(alias)
+                if norm_alias and norm_alias not in lower_existing:
+                    merged.append(alias)
+                    lower_existing.add(norm_alias)
+                    alias_added = True
+            if alias_added:
+                aliases_json = json.dumps(merged)
+                conn.execute(
+                    "UPDATE entities SET aliases_json = ?, updated_at = ? WHERE entity_id = ?",
+                    (aliases_json, now, existing_eid),
+                )
+                by_id[existing_eid] = (canon_name, entity_type, aliases_json, merged)
+                graph_changed = True
+            sym_entity_ids.append(existing_eid)
+            continue
+
+        entity_id = str(uuid.uuid4())
+        aliases_json = json.dumps(desired_aliases)
+        conn.execute(
+            "INSERT INTO entities("
+            "entity_id, canonical_name, entity_type, aliases_json, version_tokens_json, "
+            "summary, updated_at"
+            ") VALUES (?, ?, 'Tool', ?, '[]', ?, ?)",
+            (entity_id, sym.qualified_name, aliases_json, sym.signature or None, now),
+        )
+        by_id[entity_id] = (sym.qualified_name, "Tool", aliases_json, desired_aliases)
+        by_canonical[canon_key] = entity_id
+        for key in (
+            sym.qualified_name,
+            sym.symbol_name,
+            normalize_identifier_phrase(sym.qualified_name),
+            *desired_aliases,
+        ):
+            norm_k = _normalize_entity_key(key)
+            if norm_k:
+                bucket = by_key[norm_k]
+                if not any(eid == entity_id for eid, _ in bucket):
+                    bucket.append((entity_id, "Tool"))
+        sym_entity_ids.append(entity_id)
+        graph_changed = True
+
+    # Second pass: emit deterministic IMPLEMENTS, CALLS, and DEPENDS_ON edges.
+    for (sym, block_id), sym_eid in zip(symbol_pairs, sym_entity_ids, strict=True):
+        linked_dst: set[str] = set()
+
+        for ref_name in sym.references:
+            for dst_eid in _resolve_target_entities(
+                ref_name, by_key, exclude_entity_id=sym_eid
+            ):
+                if _insert_active_edge_if_missing(
+                    conn,
+                    src_entity_id=sym_eid,
+                    dst_entity_id=dst_eid,
+                    relation_type="IMPLEMENTS",
+                    source_block_id=block_id,
+                    now=now,
+                ):
+                    graph_changed = True
+                linked_dst.add(dst_eid)
+
+        for call_name in sym.calls:
+            for dst_eid in _resolve_target_entities(
+                call_name, by_key, exclude_entity_id=sym_eid
+            ):
+                if _insert_active_edge_if_missing(
+                    conn,
+                    src_entity_id=sym_eid,
+                    dst_entity_id=dst_eid,
+                    relation_type="CALLS",
+                    source_block_id=block_id,
+                    now=now,
+                ):
+                    graph_changed = True
+                linked_dst.add(dst_eid)
+
+        qual_phrase = _normalize_entity_key(normalize_identifier_phrase(sym.qualified_name))
+        doc_text = _normalize_entity_key(sym.docstring) if sym.docstring else ""
+        search_text = f"{qual_phrase}\n{doc_text}".strip()
+        if search_text:
+            for dst_eid, norm_canon, _etype in dep_targets:
+                if dst_eid == sym_eid or dst_eid in linked_dst:
+                    continue
+                if _contains_term_boundary(search_text, norm_canon) and (
+                    _insert_active_edge_if_missing(
+                        conn,
+                        src_entity_id=sym_eid,
+                        dst_entity_id=dst_eid,
+                        relation_type="DEPENDS_ON",
+                        source_block_id=block_id,
+                        now=now,
+                    )
+                ):
+                    graph_changed = True
+
+    return graph_changed
+
+
+def _reverse_link_existing_code_symbols(conn: sqlite3.Connection, now: str) -> bool:
+    """Link existing code symbols to newly present doc/decision entities."""
+    if not _has_table(conn, "code_symbols"):
+        return False
+
+    sym_rows = conn.execute(
+        "SELECT cs.block_id, cs.qualified_name, b.content "
+        "FROM code_symbols cs "
+        "JOIN blocks b ON cs.block_id = b.block_id"
+    ).fetchall()
+    if not sym_rows:
+        return False
+
+    _by_id, by_canonical, _by_key, dep_targets = _load_entity_indices(conn)
+    if not dep_targets:
+        return False
+
+    graph_changed = False
+    for row in sym_rows:
+        qual_name = str(row["qualified_name"])
+        sym_eid = by_canonical.get(_normalize_entity_key(qual_name))
+        if sym_eid is None:
+            continue
+        block_id = str(row["block_id"])
+        search_text = _normalize_entity_key(
+            f"{normalize_identifier_phrase(qual_name)}\n{row['content']}"
+        )
+        for dst_eid, norm_canon, _etype in dep_targets:
+            if dst_eid == sym_eid:
+                continue
+            if _contains_term_boundary(search_text, norm_canon) and (
+                _insert_active_edge_if_missing(
+                    conn,
+                    src_entity_id=sym_eid,
+                    dst_entity_id=dst_eid,
+                    relation_type="DEPENDS_ON",
+                    source_block_id=block_id,
+                    now=now,
+                )
+            ):
+                graph_changed = True
+    return graph_changed
+
+
 class DeltaIngestionEngine:
     """Performs SHA-256 block-level delta ingestion into SQLite and VectorStore."""
 
@@ -130,12 +544,14 @@ class DeltaIngestionEngine:
         config: EngineConfig,
         *,
         extraction_queue: asyncio.Queue[str] | None = None,
+        graph: KnowledgeGraph | None = None,
     ) -> None:
         self.db = db
         self.sandbox = sandbox
         self.embedder = embedder
         self.config = config
         self.extraction_queue = extraction_queue
+        self.graph = graph
 
     async def ingest_file(
         self,
@@ -295,7 +711,10 @@ class DeltaIngestionEngine:
         now = _utc_now_iso()
         doc_timestamp: str | None = parsed.doc_timestamp
 
-        def _tx(conn: sqlite3.Connection, vector_store: VectorStore) -> tuple[str, int, list[str]]:
+        def _tx(
+            conn: sqlite3.Connection, vector_store: VectorStore
+        ) -> tuple[str, int, list[str], bool]:
+            graph_changed = False
             row = conn.execute(
                 "SELECT doc_id, created_at FROM documents WHERE path = ?",
                 (doc_path,),
@@ -356,7 +775,7 @@ class DeltaIngestionEngine:
                     )
                 entities_removed = _gc_orphan_entities(conn)
                 if edges_removed > 0 or entities_removed > 0:
-                    _bump_epoch_in_tx(conn, "graph_epoch", now)
+                    graph_changed = True
 
             new_block_ids: list[str] = []
             if to_embed and vectors is not None:
@@ -383,10 +802,28 @@ class DeltaIngestionEngine:
                     vector_store.upsert_block_vector(block_id, vec)
                     new_block_ids.append(block_id)
 
-            new_corpus_epoch = _bump_epoch_in_tx(conn, "corpus_epoch", now)
-            return doc_id, new_corpus_epoch, new_block_ids
+            if parsed.source_type == "code":
+                committed_blocks = conn.execute(
+                    "SELECT block_id, heading_path, block_index, char_start, char_end "
+                    "FROM blocks WHERE doc_id = ? ORDER BY block_index ASC",
+                    (doc_id,),
+                ).fetchall()
+                symbol_pairs = _match_symbols_to_blocks(parsed.code_symbols, committed_blocks)
+                if _persist_and_link_code_symbols(conn, doc_id, symbol_pairs, now):
+                    graph_changed = True
+            elif _reverse_link_existing_code_symbols(conn, now):
+                graph_changed = True
 
-        doc_id, new_corpus_epoch, inserted_block_ids = await self.db.run_write(_tx)
+            if graph_changed:
+                _bump_epoch_in_tx(conn, "graph_epoch", now)
+
+            new_corpus_epoch = _bump_epoch_in_tx(conn, "corpus_epoch", now)
+            return doc_id, new_corpus_epoch, new_block_ids, graph_changed
+
+        doc_id, new_corpus_epoch, inserted_block_ids, graph_changed = await self.db.run_write(_tx)
+
+        if graph_changed and self.graph is not None:
+            await self.graph.load_from_db(self.db)
 
         if (
             self.extraction_queue is not None
@@ -444,7 +881,10 @@ class DeltaIngestionEngine:
             _bump_epoch_in_tx(conn, "graph_epoch", now)
             return True
 
-        return await self.db.run_write(_tx)
+        deleted = await self.db.run_write(_tx)
+        if deleted and self.graph is not None:
+            await self.graph.load_from_db(self.db)
+        return deleted
 
     async def rename_file(self, old_path: Path | str, new_path: Path | str) -> IngestionResult:
         """Relocate an indexed document path before delta-ingesting the renamed file."""

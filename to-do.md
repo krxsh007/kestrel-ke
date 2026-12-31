@@ -200,12 +200,12 @@
 ## Phase 8 (Stage 8): Polyglot Code & Schema AST Indexer + Unified Code↔Doc Blast Radius
 
 ### Upgrades (`[Tradeoff Fix T-2]` + `[Patent / Paper IP]`)
-- [ ] Implement polyglot AST & symbol code parser (`daemon/ingestion/code_ast.py`) supporting `.py` (Python `ast`), `.ts`/`.tsx`/`.js`, `.sql`, and `.yaml`/`.toml`, extracting symbol-scoped blocks (`function`, `class`, `method`, `interface`, `table`, `config`) with exact line spans, signatures, and imports.
-- [ ] Integrate `source_type = "code"` and `code_symbols` persistence + Code↔Doc deterministic linker (`IMPLEMENTS`, `CALLS`, `DEPENDS_ON` edges linking code symbols to canonical entities and imported modules) into `daemon/ingestion/parsers.py` and `daemon/ingestion/delta.py`.
-- [ ] Upgrade `KnowledgeGraph.analyze_impact` and MCP `analyze_impact` / `GET /graph/impact/{entity}` to return unified Docs + Code blast-radius results (including impacted `symbol_name`, `symbol_kind`, `line_start`–`line_end`).
+- [x] Implement polyglot AST & symbol code parser (`daemon/ingestion/code_ast.py`) supporting `.py` (Python `ast`), `.ts`/`.tsx`/`.js`, `.sql`, and `.yaml`/`.toml`, extracting symbol-scoped blocks (`function`, `class`, `method`, `interface`, `table`, `config`) with exact line spans, signatures, and imports.
+- [x] Integrate `source_type = "code"` and `code_symbols` persistence + Code↔Doc deterministic linker (`IMPLEMENTS`, `CALLS`, `DEPENDS_ON` edges linking code symbols to canonical entities and imported modules) into `daemon/ingestion/parsers.py` and `daemon/ingestion/delta.py`.
+- [x] Upgrade `KnowledgeGraph.analyze_impact` and MCP `analyze_impact` / `GET /graph/impact/{entity}` to return unified Docs + Code blast-radius results (including impacted `symbol_name`, `symbol_kind`, `line_start`–`line_end`).
 
 ### Exit Criteria
-- [ ] Editing 1 function in a multi-function `.py` file re-embeds strictly 1 symbol block; `analyze_impact` on an architecture decision deterministically surfaces both downstream `.md` specs and `.py`/`.ts` implementing functions in `< 20 ms` (`0` LLM calls).
+- [x] Editing 1 function in a multi-function `.py` file re-embeds strictly 1 symbol block; `analyze_impact` on an architecture decision deterministically surfaces both downstream `.md` specs and `.py`/`.ts` implementing functions in `< 20 ms` (`0` LLM calls).
 
 ---
 
