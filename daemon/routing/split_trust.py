@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import re
+import secrets
+from collections import OrderedDict
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -14,7 +18,7 @@ from daemon.routing.privacy import (
 )
 
 if TYPE_CHECKING:
-    from daemon.retrieval.graph import GraphEntity
+    from daemon.retrieval.graph import GraphEdge, GraphEntity
     from daemon.retrieval.pipeline import RetrievedChunk
 
 ENTITY_TYPE_PREFIX: dict[str, str] = {
@@ -28,7 +32,15 @@ ENTITY_TYPE_PREFIX: dict[str, str] = {
 }
 
 _ALLOWED_DIRECT_PREFIXES: frozenset[str] = frozenset(
-    {"EMAIL", "METRIC", "ENTITY", *ENTITY_TYPE_PREFIX.values()}
+    {
+        "EMAIL",
+        "METRIC",
+        "ENTITY",
+        "TICKET",
+        "HOST",
+        "HANDLE",
+        *ENTITY_TYPE_PREFIX.values(),
+    }
 )
 
 _PLACEHOLDER_TOKEN_RE = re.compile(r"\[[A-Z0-9_]+\]")
@@ -39,6 +51,91 @@ _METRIC_RE = re.compile(
     r"|\b\d+(?:\.\d+)?%"
     r"|\b\d{4,}\s*(?:USD|EUR|INR|users|req/s)\b)"
 )
+
+_CODENAME_RE = re.compile(
+    r"\b(?:Project|Operation|Initiative|Codename)\s+[A-Z][A-Za-z0-9_-]{2,24}\b"
+)
+_ORG_PHRASE_RE = re.compile(
+    r"\b[A-Z][A-Za-z0-9&_-]{1,24}"
+    r"(?:\s+[A-Z][A-Za-z0-9&_-]{1,24}){0,2}"
+    r"\s+(?:Corp|Corporation|Inc|LLC|Ltd|Labs|Holdings|Partners|Ventures)\b"
+)
+_ORG_LEADING_STOPWORD_RE = re.compile(
+    r"^(?:The|At|In|For|From|With|On|By|To|Of|And|Or|But|As|Via|Per)\s+"
+)
+_TICKET_RE = re.compile(
+    r"\b(?!RFC-|ISO-|UTF-|SHA-|AES-|RSA-|CVE-|ERR-|HTTP-|TLS-|API-|PEP-|IEEE-)"
+    r"[A-Z]{2,8}-\d{2,6}\b"
+)
+_PRIVATE_HOST_RE = re.compile(
+    r"(?<!\d)(?<!\d\.)(?:"
+    r"10(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}"
+    r"|192\.168(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){2}"
+    r"|172\.(?:1[6-9]|2\d|3[01])(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){2}"
+    r")(?!\d|\.\d)"
+    r"|\b(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+"
+    r"(?:svc\.cluster\.local|internal|corp|local|lan|priv)\b"
+)
+_HANDLE_RE = re.compile(r"(?<![A-Za-z0-9._%+-])@[A-Za-z][A-Za-z0-9_.-]{1,30}\b")
+
+_HEURISTIC_NER_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (_CODENAME_RE, "Project"),
+    (_ORG_PHRASE_RE, "Org"),
+    (_TICKET_RE, "TICKET"),
+    (_PRIVATE_HOST_RE, "HOST"),
+    (_HANDLE_RE, "HANDLE"),
+)
+
+_TOPO_MIN_EDGES = 8
+_TOPO_HUB_CONCENTRATION_THRESHOLD = 0.85
+_TOPO_STAR_RISK = 0.30
+
+
+def detect_unindexed_sensitive_spans(text: str) -> list[tuple[str, str]]:
+    """Detect sensitive spans in prose before async graph extraction finishes."""
+    if not text:
+        return []
+    found: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for pattern, category in _HEURISTIC_NER_PATTERNS:
+        for match in pattern.finditer(text):
+            span = match.group(0).strip()
+            if category == "Org":
+                trimmed = _ORG_LEADING_STOPWORD_RE.sub("", span)
+                if trimmed != span and _ORG_PHRASE_RE.fullmatch(trimmed):
+                    span = trimmed
+            if not span or (span.startswith("[") and span.endswith("]")):
+                continue
+            key = span.lower()
+            if key in seen:
+                continue
+            seen.add(key)
+            found.append((span, category))
+    return found
+
+
+def _compute_topological_risk(edges: Sequence[GraphEdge]) -> tuple[float, tuple[str, ...]]:
+    """Score extreme hub/star topology that could act as a quasi-identifier."""
+    total_edges = len(edges)
+    if total_edges < _TOPO_MIN_EDGES:
+        return 0.0, ()
+
+    degree_by_node: dict[str, int] = {}
+    for edge in edges:
+        src = edge.src_entity_id or edge.src_name
+        dst = edge.dst_entity_id or edge.dst_name
+        if src:
+            degree_by_node[src] = degree_by_node.get(src, 0) + 1
+        if dst and dst != src:
+            degree_by_node[dst] = degree_by_node.get(dst, 0) + 1
+
+    if not degree_by_node:
+        return 0.0, ()
+
+    max_degree = max(degree_by_node.values())
+    if (max_degree / total_edges) >= _TOPO_HUB_CONCENTRATION_THRESHOLD:
+        return _TOPO_STAR_RISK, ("topological_quasi_identifier_star",)
+    return 0.0, ()
 
 
 def _resolve_prefix(category: str) -> str:
@@ -168,6 +265,35 @@ class RehydratedResponse:
 class SplitTrustProcessor:
     """Pseudonymizes queries/chunks, checks leakage gates, and re-hydrates cloud answers."""
 
+    def __init__(
+        self,
+        session_secret: bytes | None = None,
+        max_sessions: int = 128,
+    ) -> None:
+        self._secret: bytes = (
+            session_secret if session_secret is not None else secrets.token_bytes(32)
+        )
+        self._max_sessions = max(1, max_sessions)
+        self._sessions: OrderedDict[str, PseudonymMap] = OrderedDict()
+
+    def _get_pseudonym_map(self, session_id: str | None) -> PseudonymMap:
+        if session_id is None:
+            return PseudonymMap()
+        session_key = hmac.new(
+            self._secret,
+            session_id.encode("utf-8"),
+            hashlib.sha256,
+        ).hexdigest()
+        existing = self._sessions.get(session_key)
+        if existing is not None:
+            self._sessions.move_to_end(session_key)
+            return existing
+        mapping = PseudonymMap()
+        self._sessions[session_key] = mapping
+        while len(self._sessions) > self._max_sessions:
+            self._sessions.popitem(last=False)
+        return mapping
+
     def _pseudonymize_text(
         self,
         text: str,
@@ -222,6 +348,8 @@ class SplitTrustProcessor:
         *,
         extra_sensitive_terms: Sequence[str] = (),
         extra_secret_patterns: Sequence[str] = (),
+        session_id: str | None = None,
+        enable_heuristic_ner: bool = True,
     ) -> PseudonymizedBundle:
         """Build a pseudonymized outbound bundle after enforcing local-only isolation."""
         # Step 1: Hard zero-egress barrier must run before any processing.
@@ -247,8 +375,8 @@ class SplitTrustProcessor:
             redacted_secrets_count += heading_scrub.redaction_count
             scrubbed_contents.append(content_scrub.scrubbed_text)
 
-        # Step 3: Build bidirectional pseudonym map with canonical/alias collapsing.
-        pseudonym_map = PseudonymMap()
+        # Step 3: Build/reuse bidirectional pseudonym map with canonical/alias collapsing.
+        pseudonym_map = self._get_pseudonym_map(session_id)
         for entity in entities:
             token = pseudonym_map.get_or_create(
                 entity.canonical_name,
@@ -260,6 +388,13 @@ class SplitTrustProcessor:
         for term in extra_sensitive_terms:
             if term.strip():
                 pseudonym_map.get_or_create(term, "ORG")
+
+        if enable_heuristic_ner:
+            for span, category in detect_unindexed_sensitive_spans(scrubbed_query):
+                pseudonym_map.get_or_create(span, category)
+            for scrubbed_content in scrubbed_contents:
+                for span, category in detect_unindexed_sensitive_spans(scrubbed_content):
+                    pseudonym_map.get_or_create(span, category)
 
         ref_to_citation: dict[str, str] = {}
         path_to_ref: dict[str, str] = {}
@@ -325,8 +460,9 @@ class SplitTrustProcessor:
         bundle: PseudonymizedBundle,
         *,
         max_risk_score: float = 0.25,
+        edges: Sequence[GraphEdge] = (),
     ) -> LeakageGateResult:
-        """Inspect outbound bundle text for residual secrets, terms, or raw file paths."""
+        """Inspect outbound bundle text and graph topology for leakage risks."""
         outbound = bundle.outbound_text()
         reasons: list[str] = []
         risk_score = 0.0
@@ -365,6 +501,12 @@ class SplitTrustProcessor:
             if lowered in outbound_lower:
                 reasons.append(f"raw_file_path:{file_path}")
                 risk_score = 1.0
+
+        # 4. Topological quasi-identifier hub/star risk.
+        topo_risk, topo_reasons = _compute_topological_risk(edges)
+        if topo_reasons:
+            reasons.extend(topo_reasons)
+            risk_score = max(risk_score, topo_risk)
 
         return LeakageGateResult(
             passed=risk_score <= max_risk_score,

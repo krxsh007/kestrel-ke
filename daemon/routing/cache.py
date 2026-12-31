@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import sqlite3
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -43,6 +44,34 @@ def _load_str_list(raw: Any) -> list[str]:
     return [str(item) for item in parsed]
 
 
+def _parse_iso_timestamp(value: str) -> datetime:
+    """Parse an ISO 8601 timestamp into an aware UTC datetime."""
+    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=UTC)
+    return parsed.astimezone(UTC)
+
+
+def compute_cache_scope_key(
+    *,
+    filters: Mapping[str, Any] | None = None,
+    as_of: str | None = None,
+    allow_local_only: bool = True,
+    mode: str = "hybrid",
+) -> str:
+    """Compute a stable partition key for temporal/filter/privacy cache scopes."""
+    if filters is None and as_of is None and allow_local_only is True and mode == "hybrid":
+        return "default"
+    payload = {
+        "allow_local_only": bool(allow_local_only),
+        "as_of": as_of,
+        "filters": filters or {},
+        "mode": mode,
+    }
+    canonical = json.dumps(payload, sort_keys=True, default=str)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:32]
+
+
 class EpochSafeSemanticCache:
     """Semantic response cache guarded by provenance, corpus, and graph epochs."""
 
@@ -53,19 +82,37 @@ class EpochSafeSemanticCache:
         *,
         sim_threshold: float = 0.96,
         invalidation_sim: float = 0.80,
+        max_entries: int = 1024,
+        ttl_seconds: float | None = None,
     ) -> None:
         self.db = db
         self.embedder = embedder
         self.sim_threshold = float(sim_threshold)
         self.invalidation_sim = float(invalidation_sim)
+        self.max_entries = int(max_entries)
+        self.ttl_seconds = float(ttl_seconds) if ttl_seconds is not None else None
 
     async def lookup(
         self,
         query: str,
         *,
         query_embedding: np.ndarray | None = None,
+        scope_key: str | None = None,
+        filters: Mapping[str, Any] | None = None,
+        as_of: str | None = None,
+        allow_local_only: bool = True,
+        mode: str = "hybrid",
     ) -> CacheLookupResult:
         """Return a cached response only if all provenance and epoch invariants hold."""
+        effective_allow_local_only = allow_local_only and not bool(
+            (filters or {}).get("exclude_local_only", False)
+        )
+        effective_scope = scope_key or compute_cache_scope_key(
+            filters=filters,
+            as_of=as_of,
+            allow_local_only=effective_allow_local_only,
+            mode=mode,
+        )
         q_vec = (
             query_embedding
             if query_embedding is not None
@@ -74,7 +121,7 @@ class EpochSafeSemanticCache:
         candidates = await asyncio.to_thread(
             self.db.vector_store.search_cache_vectors,
             q_vec,
-            top_k=5,
+            top_k=10,
         )
 
         current_corpus_epoch = await self.db.get_corpus_epoch()
@@ -90,12 +137,24 @@ class EpochSafeSemanticCache:
             cache_id = str(cand.item_id)
             row = await self.db.fetch_one(
                 "SELECT cache_id, response_json, cited_block_hashes_json, "
-                "cited_entity_ids_json, corpus_epoch, graph_epoch, created_at "
+                "cited_entity_ids_json, corpus_epoch, graph_epoch, created_at, "
+                "scope_key, privacy_level, last_accessed_at "
                 "FROM semantic_cache WHERE cache_id = ?",
                 (cache_id,),
             )
             if row is None:
                 await self.invalidate(cache_id)
+                continue
+
+            # Scope isolation: never delete or use candidates from another scope.
+            if str(row["scope_key"] or "default") != effective_scope:
+                continue
+
+            # Hard #local-only isolation: respect privacy level before any hit.
+            if (
+                not effective_allow_local_only
+                and str(row["privacy_level"] or "standard") == "local_only"
+            ):
                 continue
 
             cited_hashes = _load_str_list(row["cited_block_hashes_json"])
@@ -104,6 +163,15 @@ class EpochSafeSemanticCache:
             cached_corpus_epoch = int(row["corpus_epoch"])
             cached_graph_epoch = int(row["graph_epoch"])
             created_at = str(row["created_at"])
+
+            # TTL check: expire entries older than the configured lifetime.
+            if self.ttl_seconds is not None:
+                created_dt = _parse_iso_timestamp(created_at)
+                if (datetime.now(UTC) - created_dt).total_seconds() > self.ttl_seconds:
+                    await self.invalidate(cache_id)
+                    invalidated.append(cache_id)
+                    last_reason = "ttl_expired"
+                    continue
 
             # Invariant (a): every cited block hash must still exist unchanged.
             if not await self._all_cited_blocks_exist(cited_hash_set):
@@ -153,6 +221,10 @@ class EpochSafeSemanticCache:
             response: Any = json.loads(response_raw)
             if not isinstance(response, dict):
                 response = {}
+            await self.db.execute_write(
+                "UPDATE semantic_cache SET last_accessed_at = ? WHERE cache_id = ?",
+                (datetime.now(UTC).isoformat(), cache_id),
+            )
             return CacheLookupResult(
                 hit=True,
                 cache_id=cache_id,
@@ -215,8 +287,23 @@ class EpochSafeSemanticCache:
         cited_entity_ids: Sequence[str] = (),
         *,
         query_embedding: np.ndarray | None = None,
+        scope_key: str | None = None,
+        filters: Mapping[str, Any] | None = None,
+        as_of: str | None = None,
+        allow_local_only: bool = True,
+        mode: str = "hybrid",
+        privacy_level: str = "standard",
     ) -> str:
         """Persist a response with its provenance, epochs, and query embedding."""
+        effective_allow_local_only = allow_local_only and not bool(
+            (filters or {}).get("exclude_local_only", False)
+        )
+        effective_scope = scope_key or compute_cache_scope_key(
+            filters=filters,
+            as_of=as_of,
+            allow_local_only=effective_allow_local_only,
+            mode=mode,
+        )
         q_vec = (
             query_embedding
             if query_embedding is not None
@@ -243,8 +330,9 @@ class EpochSafeSemanticCache:
             conn.execute(
                 "INSERT INTO semantic_cache("
                 "cache_id, query_text, response_json, cited_block_hashes_json, "
-                "cited_entity_ids_json, corpus_epoch, graph_epoch, created_at"
-                ") VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                "cited_entity_ids_json, corpus_epoch, graph_epoch, created_at, "
+                "scope_key, privacy_level, last_accessed_at"
+                ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     cache_id,
                     query,
@@ -254,9 +342,29 @@ class EpochSafeSemanticCache:
                     corpus_epoch,
                     graph_epoch,
                     now,
+                    effective_scope,
+                    privacy_level,
+                    now,
                 ),
             )
             vector_store.upsert_cache_vector(cache_id, q_vec)
+
+            count_row = conn.execute("SELECT COUNT(*) AS count FROM semantic_cache").fetchone()
+            total = int(count_row["count"]) if count_row is not None else 0
+            excess = total - self.max_entries
+            if excess > 0:
+                evicted_rows = conn.execute(
+                    "SELECT cache_id FROM semantic_cache "
+                    "ORDER BY COALESCE(last_accessed_at, created_at) ASC LIMIT ?",
+                    (excess,),
+                ).fetchall()
+                for evicted_row in evicted_rows:
+                    evicted_id = str(evicted_row["cache_id"])
+                    conn.execute(
+                        "DELETE FROM semantic_cache WHERE cache_id = ?",
+                        (evicted_id,),
+                    )
+                    vector_store.delete_cache_vector(evicted_id)
             return cache_id
 
         return await self.db.run_write(_tx)

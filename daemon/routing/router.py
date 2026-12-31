@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import logging
 import re
 import time
@@ -163,6 +164,13 @@ def _normalize_privacy_mode(value: Any, *, default: PrivacyMode) -> PrivacyMode:
     return default
 
 
+def _supported_kwargs(fn: Any, kwargs: dict[str, Any]) -> dict[str, Any]:
+    sig = inspect.signature(fn)
+    if any(param.kind == inspect.Parameter.VAR_KEYWORD for param in sig.parameters.values()):
+        return kwargs
+    return {key: value for key, value in kwargs.items() if key in sig.parameters}
+
+
 class HybridCascadeRouter:
     """Routes synthesis requests across cache, local LLM, and split-trust cloud LLM."""
 
@@ -283,13 +291,26 @@ class HybridCascadeRouter:
         extra_sensitive_terms: Sequence[str] = (),
         use_cache: bool = True,
         max_leakage_risk: float = 0.25,
+        session_id: str | None = None,
+        filters: dict[str, Any] | None = None,
+        as_of: str | None = None,
     ) -> RoutedAnswer:
         """Synthesize a cited answer via cache, local LLM, or privacy-gated cloud LLM."""
         start_ns = time.perf_counter_ns()
+        allow_local_only = not bool((filters or {}).get("exclude_local_only", False))
 
         # 1. Epoch-safe semantic cache check.
         if use_cache and self.cache is not None:
-            cached = await self.cache.lookup(query)
+            lookup_kwargs = _supported_kwargs(
+                self.cache.lookup,
+                {
+                    "filters": filters,
+                    "as_of": as_of,
+                    "allow_local_only": allow_local_only,
+                    "mode": retrieval.mode,
+                },
+            )
+            cached = await self.cache.lookup(query, **lookup_kwargs)
             if cached.hit and cached.response is not None:
                 elapsed_ms = (time.perf_counter_ns() - start_ns) / 1_000_000.0
                 payload = cached.response
@@ -414,10 +435,12 @@ class HybridCascadeRouter:
                     retrieval.chunks,
                     retrieval.graph_entities,
                     extra_sensitive_terms=extra_sensitive_terms,
+                    session_id=session_id,
                 )
                 gate = self.split_trust.evaluate_leakage_gate(
                     bundle,
                     max_risk_score=max_leakage_risk,
+                    edges=retrieval.graph_edges,
                 )
                 if not gate.passed:
                     logger.warning(
@@ -553,11 +576,27 @@ class HybridCascadeRouter:
                 "unverified_citations": routed.unverified_citations,
                 "fallback_reason": routed.fallback_reason,
             }
+            privacy_level = (
+                "local_only"
+                if retrieval.contains_local_only
+                else ("confidential" if retrieval.contains_confidential else "standard")
+            )
+            store_kwargs = _supported_kwargs(
+                self.cache.store,
+                {
+                    "filters": filters,
+                    "as_of": as_of,
+                    "allow_local_only": allow_local_only,
+                    "mode": retrieval.mode,
+                    "privacy_level": privacy_level,
+                },
+            )
             await self.cache.store(
                 query,
                 response_payload,
                 cited_block_hashes=[chunk.block_hash for chunk in retrieval.chunks],
                 cited_entity_ids=[entity.entity_id for entity in retrieval.graph_entities],
+                **store_kwargs,
             )
 
         return routed

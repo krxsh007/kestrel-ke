@@ -130,6 +130,7 @@ class QueryRequest(BaseModel):
     max_hops: int | None = Field(default=None, ge=0, le=5)
     filters: dict[str, Any] | None = None
     as_of: str | None = None
+    session_id: str | None = None
 
 
 class QueryResponse(BaseModel):
@@ -602,7 +603,13 @@ def create_app(
         fallback_reason: str | None = None
         if payload.synthesize:
             router: HybridCascadeRouter = request.app.state.cascade_router
-            routed = await router.synthesize(payload.query, result)
+            routed = await router.synthesize(
+                payload.query,
+                result,
+                session_id=payload.session_id,
+                filters=payload.filters,
+                as_of=payload.as_of,
+            )
             answer = routed.answer
             route_target = routed.route_target
             privacy_mode = routed.privacy_mode

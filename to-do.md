@@ -212,14 +212,14 @@
 ## Phase 9 (Stage 9): Hardened Split-Trust v2 & Context/Privacy-Scoped LRU Semantic Cache
 
 ### Upgrades (`[Tradeoff Fix T-3]` + `[Patent / Paper IP]`)
-- [ ] Upgrade `EpochSafeSemanticCache` (`daemon/routing/cache.py`) with `scope_key` partitioning (`filters`, `as_of`, `privacy_ceiling`, `mode`), `#local-only` cache isolation, and bounded `max_entries` LRU + TTL eviction.
-- [ ] Upgrade `SplitTrustProcessor` (`daemon/routing/split_trust.py`) with:
-  - [ ] HMAC-SHA256 `session_id`-keyed deterministic pseudonyms for multi-turn consistency
-  - [ ] Zero-wait heuristic NER & pattern guard catching unextracted codenames, ticket IDs (`ENG-1234`), internal hostnames/IPs, and Slack/user handles even before async graph extraction runs
-  - [ ] Optional metric range bucketization (`$4.2M` -> `[METRIC_1]`) and topological quasi-identifier risk scoring in `evaluate_leakage_gate`.
+- [x] Upgrade `EpochSafeSemanticCache` (`daemon/routing/cache.py`) with `scope_key` partitioning (`filters`, `as_of`, `privacy_ceiling`, `mode`), `#local-only` cache isolation, and bounded `max_entries` LRU + TTL eviction.
+- [x] Upgrade `SplitTrustProcessor` (`daemon/routing/split_trust.py`) with:
+  - [x] HMAC-SHA256 `session_id`-keyed deterministic pseudonyms for multi-turn consistency
+  - [x] Zero-wait heuristic NER & pattern guard catching unextracted codenames, ticket IDs (`ENG-1234`), internal hostnames/IPs, and Slack/user handles even before async graph extraction runs
+  - [x] Optional metric range bucketization (`$4.2M` -> `[METRIC_1]`) and topological quasi-identifier risk scoring in `evaluate_leakage_gate`.
 
 ### Exit Criteria
-- [ ] Cross-scope cache trap tests prove `0` false cache hits across differing `as_of` dates or `exclude_local_only` filters; unextracted confidential codenames/tickets/hosts have `0%` leakage in outbound cloud payloads; same `session_id` preserves identical pseudonyms across turns.
+- [x] Cross-scope cache trap tests prove `0` false cache hits across differing `as_of` dates or `exclude_local_only` filters; unextracted confidential codenames/tickets/hosts have `0%` leakage in outbound cloud payloads; same `session_id` preserves identical pseudonyms across turns.
 
 ---
 
