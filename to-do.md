@@ -116,17 +116,17 @@
 * **`[Tradeoff Fix]`** Documented explicit scope of regex/entropy secret scrubbing (credentials/tokens) vs. `#local-only` / split-trust entity protection.
 
 ### Tasks
-- [ ] Implement unified local/cloud LLM client (`Ollama`/`llama.cpp`/MLX + LiteLLM via `httpx`) (`daemon/routing/clients.py`).
-- [ ] Implement hard `#local-only` egress assertion + regex/entropy secret scrubber (`daemon/routing/privacy.py`).
-- [ ] Implement Split-Trust Pseudonymizer, Leakage Risk Gate (abort-to-local on high risk), and local citation-verified Re-Hydrator (`daemon/routing/split_trust.py`).
-- [ ] Implement Uncertainty & Budget Cascade Router + daily/monthly USD spend tracker (`daemon/routing/router.py`).
-- [ ] Implement Epoch- & Provenance-Safe SQLite Semantic Cache (`daemon/routing/cache.py`).
-- [ ] Expose `GET /stats` and `WS /events` (`budget_warning`, `block_indexed`, `diff_created`).
+- [x] Implement unified local/cloud LLM client (`Ollama`/`llama.cpp`/MLX + LiteLLM via `httpx`) (`daemon/routing/clients.py`).
+- [x] Implement hard `#local-only` egress assertion + regex/entropy secret scrubber (`daemon/routing/privacy.py`).
+- [x] Implement Split-Trust Pseudonymizer, Leakage Risk Gate (abort-to-local on high risk), and local citation-verified Re-Hydrator (`daemon/routing/split_trust.py`).
+- [x] Implement Uncertainty & Budget Cascade Router + daily/monthly USD spend tracker (`daemon/routing/router.py`).
+- [x] Implement Epoch- & Provenance-Safe SQLite Semantic Cache (`daemon/routing/cache.py`).
+- [x] Expose `GET /stats` and `WS /events` (`budget_warning`, `block_indexed`, `diff_created`).
 
 ### Exit Criteria
-- [ ] Unit tests prove **0% `#local-only` egress** and **0% raw secret/mapped-entity leakage** in outbound cloud HTTP payloads.
-- [ ] Adding a brand-new contradicting note invalidates the previously cached answer (0 stale-cache hits).
-- [ ] Budget cap and simulated HTTP 429/timeout fall back cleanly to local LLM.
+- [x] Unit tests prove **0% `#local-only` egress** and **0% raw secret/mapped-entity leakage** in outbound cloud HTTP payloads.
+- [x] Adding a brand-new contradicting note invalidates the previously cached answer (0 stale-cache hits).
+- [x] Budget cap and simulated HTTP 429/timeout fall back cleanly to local LLM.
 
 ---
 

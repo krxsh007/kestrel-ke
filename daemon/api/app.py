@@ -9,12 +9,23 @@ from dataclasses import asdict
 from typing import Any, Literal
 
 import httpx
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, status
+from fastapi import (
+    Depends,
+    FastAPI,
+    Header,
+    HTTPException,
+    Query,
+    Request,
+    WebSocket,
+    WebSocketDisconnect,
+    status,
+)
 from pydantic import BaseModel, Field
 from starlette.routing import Route
 from starlette.types import Receive, Scope, Send
 
 from daemon.api.auth import extract_bearer_token, load_or_create_token, verify_token
+from daemon.api.events import EventBus
 from daemon.config import EngineConfig, PrivacyLevel, load_config
 from daemon.ingestion.delta import DeltaIngestionEngine
 from daemon.ingestion.sandbox import PathSandbox, SecurityError
@@ -27,6 +38,8 @@ from daemon.retrieval.graph import KnowledgeGraph
 from daemon.retrieval.hybrid import HybridRetriever
 from daemon.retrieval.pipeline import HybridRetrievalPipeline
 from daemon.retrieval.reranker import LocalReranker
+from daemon.routing.cache import EpochSafeSemanticCache
+from daemon.routing.router import HybridCascadeRouter
 from daemon.storage.db import DatabaseManager
 
 
@@ -55,6 +68,9 @@ class StatsResponse(BaseModel):
     cache_hits: int
     cache_hit_rate: float
     total_est_cost_usd: float
+    daily_spend_usd: float = 0.0
+    monthly_spend_usd: float = 0.0
+    p95_latency_ms: float = 0.0
 
 
 class IngestRequest(BaseModel):
@@ -285,6 +301,20 @@ def create_app(
                 extraction_worker.start()
 
             api_token = load_or_create_token(cfg.daemon.resolved_token_path)
+            event_bus = EventBus()
+            semantic_cache = EpochSafeSemanticCache(
+                db=db,
+                embedder=active_embedder,
+                sim_threshold=cfg.routing.semantic_cache_threshold,
+                invalidation_sim=cfg.routing.semantic_cache_invalidation_sim,
+            )
+            cascade_router = HybridCascadeRouter(
+                config=cfg,
+                db=db,
+                embedder=active_embedder,
+                cache=semantic_cache,
+                event_bus=event_bus,
+            )
             mcp_runtime = KestrelMCPRuntime(
                 config=cfg,
                 db=db,
@@ -314,6 +344,9 @@ def create_app(
             app.state.canonicalizer = canonicalizer
             app.state.extractor = extractor
             app.state.extraction_worker = extraction_worker
+            app.state.event_bus = event_bus
+            app.state.semantic_cache = semantic_cache
+            app.state.cascade_router = cascade_router
             app.state.mcp_runtime = mcp_runtime
             app.state.mcp_server = mcp_server
             app.state.mcp_http_app = mcp_http_app
@@ -381,20 +414,31 @@ def create_app(
         graph_epoch = await db.get_graph_epoch()
         counts = await db.get_counts()
         rows = await db.fetch_all(
-            "SELECT route_target, cache_hit, est_cost_usd FROM telemetry_runs"
+            "SELECT route_target, cache_hit, est_cost_usd, total_latency_ms FROM telemetry_runs"
         )
 
         route_counts: dict[str, int] = {}
         total_runs = 0
         cache_hits = 0
         total_est_cost_usd = 0.0
+        latencies: list[float] = []
         for row in _rows_to_dicts(rows):
             route_target = str(row.get("route_target", "unknown"))
             route_counts[route_target] = route_counts.get(route_target, 0) + 1
             total_runs += 1
             cache_hits += int(row.get("cache_hit") or 0)
             total_est_cost_usd += float(row.get("est_cost_usd") or 0.0)
+            if row.get("total_latency_ms") is not None:
+                latencies.append(float(row["total_latency_ms"]))
 
+        p95_latency_ms = 0.0
+        if latencies:
+            latencies.sort()
+            p95_idx = min(len(latencies) - 1, int(0.95 * (len(latencies) - 1)))
+            p95_latency_ms = latencies[p95_idx]
+
+        router: HybridCascadeRouter = request.app.state.cascade_router
+        daily_spend_usd, monthly_spend_usd = await router.get_spend()
         cache_hit_rate = cache_hits / total_runs if total_runs else 0.0
         return StatsResponse(
             corpus_epoch=corpus_epoch,
@@ -405,6 +449,9 @@ def create_app(
             cache_hits=cache_hits,
             cache_hit_rate=cache_hit_rate,
             total_est_cost_usd=total_est_cost_usd,
+            daily_spend_usd=daily_spend_usd,
+            monthly_spend_usd=monthly_spend_usd,
+            p95_latency_ms=p95_latency_ms,
         )
 
     @app.post("/ingest", response_model=IngestResponse)
@@ -430,6 +477,16 @@ def create_app(
                     status_code=status.HTTP_404_NOT_FOUND,
                     detail=str(exc),
                 ) from exc
+            if result.blocks_embedded > 0:
+                event_bus: EventBus = request.app.state.event_bus
+                await event_bus.publish(
+                    "block_indexed",
+                    {
+                        "path": result.path,
+                        "blocks_embedded": result.blocks_embedded,
+                        "corpus_epoch": result.corpus_epoch,
+                    },
+                )
             return IngestResponse(**asdict(result))
 
         if payload.content is None:
@@ -479,6 +536,20 @@ def create_app(
             filters=payload.filters,
             as_of=payload.as_of,
         )
+        answer: str | None = None
+        route_target: str | None = None
+        privacy_mode: str | None = None
+        cache_hit = False
+        fallback_reason: str | None = None
+        if payload.synthesize:
+            router: HybridCascadeRouter = request.app.state.cascade_router
+            routed = await router.synthesize(payload.query, result)
+            answer = routed.answer
+            route_target = routed.route_target
+            privacy_mode = routed.privacy_mode
+            cache_hit = routed.cache_hit
+            fallback_reason = routed.fallback_reason
+
         return QueryResponse(
             query=result.query,
             mode=result.mode,
@@ -491,6 +562,11 @@ def create_app(
             contains_local_only=result.contains_local_only,
             contains_confidential=result.contains_confidential,
             elapsed_ms=result.elapsed_ms,
+            answer=answer,
+            route_target=route_target,
+            privacy_mode=privacy_mode,
+            cache_hit=cache_hit,
+            fallback_reason=fallback_reason,
         )
 
     @app.get("/graph/entity/{name}", response_model=EntityTraversalResponse)
@@ -544,6 +620,26 @@ def create_app(
             elapsed_ms=impact.elapsed_ms,
             llm_calls=impact.llm_calls,
         )
+
+    @app.websocket("/events")
+    async def events_ws(websocket: WebSocket) -> None:
+        auth_header = websocket.headers.get("authorization")
+        token = extract_bearer_token(auth_header) or websocket.query_params.get("token")
+        expected: str = websocket.app.state.api_token
+        if not verify_token(expected, token):
+            await websocket.close(code=1008)
+            return
+        await websocket.accept()
+        event_bus: EventBus = websocket.app.state.event_bus
+        queue = event_bus.subscribe()
+        try:
+            while True:
+                msg = await queue.get()
+                await websocket.send_json(msg)
+        except WebSocketDisconnect:
+            pass
+        finally:
+            event_bus.unsubscribe(queue)
 
     class _MCPASGIAdapter:
         async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
