@@ -74,7 +74,10 @@ class DatabaseManager:
 
         self._conn: sqlite3.Connection | None = None
         self._read_conn: sqlite3.Connection | None = None
-        self._read_lock = threading.Lock()
+        self._conn_lock = threading.RLock()
+        self._read_lock: threading.RLock = (
+            self._conn_lock if self._is_memory else threading.RLock()
+        )
         self._vector_store: VectorStore | None = None
         self._writer_queue: (
             asyncio.Queue[
@@ -139,6 +142,7 @@ class DatabaseManager:
             conn,
             self.embedding_dim,
             force_numpy_fallback=self._force_numpy_fallback,
+            conn_lock=self._conn_lock,
         )
 
         with conn:
@@ -212,10 +216,7 @@ class DatabaseManager:
         """Execute a transactional write callback on the writer connection."""
         conn = self._require_conn()
         vector_store = self.vector_store
-        if self._is_memory:
-            with self._read_lock, conn:
-                return fn(conn, vector_store)
-        with conn:
+        with self._conn_lock, conn:
             return fn(conn, vector_store)
 
     def _require_conn(self) -> sqlite3.Connection:

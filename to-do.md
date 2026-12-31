@@ -238,12 +238,12 @@
 ## Phase 11 (Stage 11): Surgical AST Diffs, Non-Overlapping Hunk Rebase, Int8 Vector Prefilter & 5-Way Benchmark
 
 ### Upgrades (`[Tradeoff Fix T-5]` + `[Patent / Paper IP]`)
-- [ ] Upgrade `SandboxedDiffApplier` (`daemon/agents/diff_applier.py`) and `GardenerWorkflows` (`daemon/agents/workflows.py`) with:
-  - [ ] Section/line-targeted surgical unified diffs using block `char_start`..`char_end`
-  - [ ] Non-overlapping hunk fuzzy line-offset rebasing (cleanly rebasing a diff on Section B when Section A was edited concurrently, while strictly marking overlapping edits on Section B as `CONFLICT`)
-  - [ ] Synchronous post-apply fast-path delta re-indexing so SQLite/FTS5/vectors reflect approved edits immediately.
-- [ ] Add `int8` scalar-quantized vector prefiltering in `daemon/storage/vector_store.py` for fast filtered cosine search at scale.
-- [ ] Upgrade `evals/datasets/` and `evals/runner.py` to a **5-Way Quantitative Research Ablation** (`Naive Vector RAG` vs `Hybrid+Rerank` vs `Static GraphRAG` vs `Kestrel v1.1` vs `Kestrel v2.0`) testing compound queries, Code↔Doc blast radius, T-PPR vs BFS hub resistance, and cross-scope privacy traps, and publish updated results in `README.md`.
+- [x] Upgrade `SandboxedDiffApplier` (`daemon/agents/diff_applier.py`) and `GardenerWorkflows` (`daemon/agents/workflows.py`) with:
+  - [x] Section/line-targeted surgical unified diffs using block `char_start`..`char_end`
+  - [x] Non-overlapping hunk fuzzy line-offset rebasing (cleanly rebasing a diff on Section B when Section A was edited concurrently, while strictly marking overlapping edits on Section B as `CONFLICT`)
+  - [x] Synchronous post-apply fast-path delta re-indexing so SQLite/FTS5/vectors reflect approved edits immediately.
+- [x] Add `int8` scalar-quantized vector prefiltering in `daemon/storage/vector_store.py` for fast filtered cosine search at scale.
+- [x] Upgrade `evals/datasets/` and `evals/runner.py` to a **5-Way Quantitative Research Ablation** (`Naive Vector RAG` vs `Hybrid+Rerank` vs `Static GraphRAG` vs `Kestrel v1.1` vs `Kestrel v2.0`) testing compound queries, Code↔Doc blast radius, T-PPR vs BFS hub resistance, and cross-scope privacy traps, and publish updated results in `README.md`.
 
 ### Exit Criteria
-- [ ] Concurrent non-overlapping section edits rebase cleanly with `.bak` backup while overlapping edits return `CONFLICT` 100% of the time; approved diffs immediately update SQLite; `kestrel eval --compare-baseline` passes all v2.0 5-way regression gates with `ruff`, `mypy`, and `pytest` 100% green.
+- [x] Concurrent non-overlapping section edits rebase cleanly with `.bak` backup while overlapping edits return `CONFLICT` 100% of the time; approved diffs immediately update SQLite; `kestrel eval --compare-baseline` passes all v2.0 5-way regression gates with `ruff`, `mypy`, and `pytest` 100% green.

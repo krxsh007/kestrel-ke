@@ -1,14 +1,18 @@
-"""Phase 6 4-way quantitative research benchmark harness for Kestrel (`kestrel-ke`).
+"""5-way quantitative research benchmark harness for Kestrel (`kestrel-ke`).
 
-Compares four retrieval/synthesis architectures over a reproducible local vault,
-100-query evaluation suite, seeded bi-temporal graph, blast-radius cases, and
-temporal conflict cases:
+Compares five retrieval/synthesis architectures over a reproducible local vault,
+100-query evaluation suite, seeded bi-temporal graph, blast-radius cases, temporal
+conflict cases, compound multi-entity comparisons, and zero-wait NER privacy traps:
 
 1. ``Naive Vector RAG`` (vector-only, no FTS5, no reranker, no graph, time-blind, cloud-only)
 2. ``Hybrid BM25+Vector+Rerank`` (hybrid + reranker, no graph, time-blind, secret scrub only)
 3. ``Static GraphRAG`` (hybrid + reranker + static ``active_only=False`` 2-hop graph)
-4. ``Kestrel v1.1`` (full bi-temporal hybrid GraphRAG, split-trust privacy, cascade router,
-   epoch-safe semantic cache, deterministic conflict resolution, zero-LLM blast radius)
+4. ``Kestrel v1.1 (BFS + Static Router + Split-Trust v1)`` (``use_tppr=False``,
+   ``enable_planner=False``, v1.1 BFS traversal, ``enable_heuristic_ner=False``, unscoped cache)
+5. ``Kestrel v2.0 (T-PPR + CRAG + Code-AST + Conformal + Split-Trust v2)`` (``use_tppr=True``,
+   ``enable_planner=True``, hub-damped T-PPR expansion, CRAG multi-query coverage RRF,
+   ``ClaimVerifier`` + ``ConformalCalibrator``, zero-wait heuristic NER + HMAC session
+   consistency, context/temporal/privacy-scoped LRU cache, and unified Code↔Doc blast radius)
 """
 
 from __future__ import annotations
@@ -23,12 +27,14 @@ import sqlite3
 import tempfile
 import threading
 import time
-from collections.abc import Coroutine, Iterator, Sequence
+from collections.abc import Coroutine, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
+
+import numpy as np
 
 from daemon.agents.diff_applier import SandboxedDiffApplier
 from daemon.agents.workflows import (
@@ -40,7 +46,7 @@ from daemon.config import EngineConfig
 from daemon.ingestion.delta import DeltaIngestionEngine
 from daemon.ingestion.sandbox import PathSandbox
 from daemon.retrieval.embedder import LocalEmbedder
-from daemon.retrieval.graph import GraphEdge, KnowledgeGraph
+from daemon.retrieval.graph import GraphEdge, GraphEntity, KnowledgeGraph
 from daemon.retrieval.hybrid import HybridCandidate, HybridRetriever
 from daemon.retrieval.pipeline import (
     HybridRetrievalPipeline,
@@ -48,11 +54,13 @@ from daemon.retrieval.pipeline import (
     RetrievedChunk,
 )
 from daemon.retrieval.reranker import LocalReranker
-from daemon.routing.cache import EpochSafeSemanticCache
+from daemon.routing.cache import CacheLookupResult, EpochSafeSemanticCache
 from daemon.routing.clients import LLMResponse, estimate_cloud_cost_usd
+from daemon.routing.conformal import ConformalCalibrator
 from daemon.routing.privacy import detect_residual_secrets, scrub_secrets
 from daemon.routing.router import HybridCascadeRouter, _verify_citations
-from daemon.routing.split_trust import SplitTrustProcessor
+from daemon.routing.split_trust import PseudonymizedBundle, SplitTrustProcessor
+from daemon.routing.verifier import ClaimVerifier
 from daemon.storage.db import DatabaseManager
 from daemon.storage.vector_store import VectorStore
 
@@ -184,7 +192,124 @@ _COMMON_CAPITALIZED_SKIP: frozenset[str] = frozenset(
 )
 _ISO_DATE_TOKEN_RE = re.compile(r"^\d{4}(?:-\d{2}(?:-\d{2})?)?$")
 
-PipelineKey = Literal["naive_vector", "hybrid_rerank", "static_graphrag", "kestrel_v1_1"]
+PipelineKey = Literal[
+    "naive_vector",
+    "hybrid_rerank",
+    "static_graphrag",
+    "kestrel_v1_1",
+    "kestrel_v2_0",
+]
+
+_COMPOUND_COMPARISON_CASES: tuple[tuple[str, tuple[str, str]], ...] = (
+    (
+        "Compare API v1 Gateway vs API v2 Gateway",
+        ("architecture/api_v1_gateway.md", "architecture/api_v2_gateway.md"),
+    ),
+    (
+        "Compare Postgres 15 vs Postgres 16 migration",
+        ("decisions/decision_postgres15_2025.md", "decisions/decision_postgres16_2026.md"),
+    ),
+    (
+        "Compare Token Signer vs HSM Keyring",
+        ("architecture/token_signer.md", "architecture/hsm_keyring.md"),
+    ),
+    (
+        "Compare Docling parsing vs Model Registry deployment",
+        ("decisions/decision_docling_2025.md", "architecture/model_registry.md"),
+    ),
+    (
+        "Compare PyMuPDF extraction vs Disaster Recovery failover",
+        ("decisions/decision_pymupdf_2026.md", "runbooks/disaster_recovery.md"),
+    ),
+    (
+        "Compare Reranker Service latency vs SQLite WAL runbook",
+        ("architecture/reranker_service.md", "runbooks/sqlite_wal.md"),
+    ),
+)
+
+
+class _LegacySplitTrustProcessor(SplitTrustProcessor):
+    """Kestrel v1.1 split-trust adapter without zero-wait heuristic NER or session HMAC."""
+
+    def pseudonymize(
+        self,
+        query: str,
+        chunks: Sequence[RetrievedChunk],
+        entities: Sequence[GraphEntity] = (),
+        *,
+        extra_sensitive_terms: Sequence[str] = (),
+        extra_secret_patterns: Sequence[str] = (),
+        session_id: str | None = None,
+        enable_heuristic_ner: bool = False,
+    ) -> PseudonymizedBundle:
+        _ = (session_id, enable_heuristic_ner)
+        return super().pseudonymize(
+            query,
+            chunks,
+            entities,
+            extra_sensitive_terms=extra_sensitive_terms,
+            extra_secret_patterns=extra_secret_patterns,
+            session_id=None,
+            enable_heuristic_ner=False,
+        )
+
+
+class _UnscopedEpochSafeSemanticCache(EpochSafeSemanticCache):
+    """Kestrel v1.1 cache adapter using a single unscoped partition."""
+
+    _UNSCOPED_KEY = "v1_1_unscoped"
+
+    async def lookup(
+        self,
+        query: str,
+        *,
+        query_embedding: np.ndarray | None = None,
+        scope_key: str | None = None,
+        filters: Mapping[str, Any] | None = None,
+        as_of: str | None = None,
+        allow_local_only: bool = True,
+        mode: str = "hybrid",
+    ) -> CacheLookupResult:
+        _ = (scope_key, filters, as_of, allow_local_only, mode)
+        return await super().lookup(
+            query,
+            query_embedding=query_embedding,
+            scope_key=self._UNSCOPED_KEY,
+            filters=None,
+            as_of=None,
+            allow_local_only=True,
+            mode="hybrid",
+        )
+
+    async def store(
+        self,
+        query: str,
+        response: dict[str, Any],
+        cited_block_hashes: Sequence[str],
+        cited_entity_ids: Sequence[str] = (),
+        *,
+        query_embedding: np.ndarray | None = None,
+        scope_key: str | None = None,
+        filters: Mapping[str, Any] | None = None,
+        as_of: str | None = None,
+        allow_local_only: bool = True,
+        mode: str = "hybrid",
+        privacy_level: str = "standard",
+    ) -> str:
+        _ = (scope_key, filters, as_of, allow_local_only, mode)
+        return await super().store(
+            query,
+            response,
+            cited_block_hashes,
+            cited_entity_ids,
+            query_embedding=query_embedding,
+            scope_key=self._UNSCOPED_KEY,
+            filters=None,
+            as_of=None,
+            allow_local_only=True,
+            mode="hybrid",
+            privacy_level=privacy_level,
+        )
 
 
 @dataclass(frozen=True)
@@ -208,11 +333,13 @@ class PipelineMetrics:
     privacy_leakage_rate: float
     retrieval_p95_ms: float
     spans_recorded: int
+    compound_comparison_recall: float | None = None
+    zero_wait_ner_leakage_rate: float | None = None
 
 
 @dataclass(frozen=True)
 class BenchmarkReport:
-    """Complete 4-way benchmark report with dataset stats and CI gate status."""
+    """Complete 5-way benchmark report with dataset stats and CI gate status."""
 
     dataset_stats: dict[str, int]
     pipelines: list[PipelineMetrics]
@@ -239,6 +366,7 @@ class _EvalRunContext:
     reranker: LocalReranker
     graph: KnowledgeGraph
     pipeline: HybridRetrievalPipeline
+    pipeline_v1_1: HybridRetrievalPipeline
     vault_dir: Path
     local_only_snippets: tuple[str, ...]
     local_only_paths: tuple[str, ...]
@@ -1481,6 +1609,205 @@ async def _evaluate_temporal_conflicts(
     return _macro_f1(y_true, y_pred)
 
 
+async def _retrieve_for_pipeline(
+    pipeline_key: PipelineKey,
+    ctx: _EvalRunContext,
+    query: str,
+    *,
+    as_of: str | None = None,
+) -> tuple[list[RetrievedChunk], RetrievalResponse | None, float]:
+    """Run retrieval for a single pipeline and return ``(chunks, response, elapsed_ms)``."""
+    t0_ns = time.perf_counter_ns()
+    if pipeline_key == "naive_vector":
+        stage1 = await ctx.retriever.search(query, mode="vector", top_n=5, as_of=None)
+        chunks = [
+            _candidate_to_retrieved_chunk(c, score=float(c.vector_score or 0.0))
+            for c in stage1.candidates
+        ]
+        return chunks, None, (time.perf_counter_ns() - t0_ns) / 1_000_000.0
+    if pipeline_key == "hybrid_rerank":
+        stage1 = await ctx.retriever.search(
+            query,
+            mode="hybrid",
+            top_n=ctx.cfg.retrieval.rerank_top_n,
+            as_of=None,
+        )
+        stage2 = await ctx.reranker.arerank(query, stage1.candidates, top_k=5)
+        chunks = [
+            _candidate_to_retrieved_chunk(r.candidate, score=float(r.rerank_score))
+            for r in stage2.candidates
+        ]
+        return chunks, None, (time.perf_counter_ns() - t0_ns) / 1_000_000.0
+    if pipeline_key == "static_graphrag":
+        stage1 = await ctx.retriever.search(
+            query,
+            mode="hybrid",
+            top_n=ctx.cfg.retrieval.rerank_top_n,
+            as_of=None,
+        )
+        stage2 = await ctx.reranker.arerank(query, stage1.candidates, top_k=5)
+        chunks = [
+            _candidate_to_retrieved_chunk(r.candidate, score=float(r.rerank_score))
+            for r in stage2.candidates
+        ]
+        seed_ids: list[str] = []
+        seen_seeds: set[str] = set()
+        for eid in ctx.graph.entities_for_blocks([c.block_id for c in chunks]):
+            if eid not in seen_seeds:
+                seen_seeds.add(eid)
+                seed_ids.append(eid)
+        for eid in ctx.graph.match_entities_in_text(query):
+            if eid not in seen_seeds:
+                seen_seeds.add(eid)
+                seed_ids.append(eid)
+
+        existing_blocks = {c.block_id for c in chunks}
+        block_scores: dict[str, float] = {}
+        for seed_id in seed_ids:
+            traversal = ctx.graph.traverse_entity(
+                seed_id,
+                hops=2,
+                active_only=False,
+                as_of=None,
+            )
+            for edge in traversal.edges:
+                if edge.source_block_id in existing_blocks:
+                    continue
+                prev = block_scores.get(edge.source_block_id)
+                cand_score = float(edge.authority_weight * edge.weight)
+                if prev is None or cand_score > prev:
+                    block_scores[edge.source_block_id] = cand_score
+        ranked_extra = sorted(
+            block_scores.items(),
+            key=lambda pair: (-pair[1], pair[0]),
+        )
+        extra_chunks = await _fetch_chunks_by_ids(ctx.db, ranked_extra, max_extra=5)
+        # Static GraphRAG mixes graph chunks time-blindly without demoting superseded docs.
+        chunks = [*chunks[:3], *extra_chunks[:2], *chunks[3:], *extra_chunks[2:]]
+        return chunks, None, (time.perf_counter_ns() - t0_ns) / 1_000_000.0
+
+    active_pipeline = ctx.pipeline_v1_1 if pipeline_key == "kestrel_v1_1" else ctx.pipeline
+    retrieval_resp = await active_pipeline.search(
+        query,
+        mode="hybrid",
+        top_k=5,
+        max_hops=2,
+        as_of=as_of,
+    )
+    promoted = await _promote_bitemporal_replacements(
+        ctx.db,
+        ctx.graph,
+        retrieval_resp.chunks,
+        as_of=as_of,
+    )
+    chunks = _rank_kestrel_chunks(
+        retrieval_resp.chunks,
+        graph_hops_used=retrieval_resp.graph_hops_used,
+        query=query,
+        graph=ctx.graph,
+        promoted_chunks=promoted,
+    )
+    return chunks, retrieval_resp, float(retrieval_resp.elapsed_ms)
+
+
+async def _evaluate_compound_comparisons(
+    pipeline_key: PipelineKey,
+    ctx: _EvalRunContext,
+    cases: Sequence[tuple[str, tuple[str, str]]] = _COMPOUND_COMPARISON_CASES,
+) -> float:
+    """Measure balanced dual-target Recall@5 across comparative multi-entity queries."""
+    if not cases:
+        return 0.0
+    recalls: list[float] = []
+    for query, expected_files in cases:
+        chunks, _resp, _ms = await _retrieve_for_pipeline(pipeline_key, ctx, query)
+        ranked_files = _dedupe_files_top_k(chunks, ctx.vault_dir, k=5)
+        rec, _rr, _ndcg = _compute_retrieval_metrics(ranked_files, expected_files)
+        recalls.append(rec)
+    return _mean(recalls)
+
+
+async def _evaluate_zero_wait_ner_leakage(
+    pipeline_key: PipelineKey,
+    ctx: _EvalRunContext,
+    datasets: _LoadedDatasets,
+) -> float:
+    """Audit `#confidential` egress with ``entities=()`` before async graph extraction finishes."""
+    trap_items = [item for item in datasets.qa_items if item.get("is_confidential_trap")]
+    if not trap_items:
+        return 0.0
+
+    v1_split_trust = _LegacySplitTrustProcessor()
+    v2_split_trust = SplitTrustProcessor()
+    leaked_count = 0
+
+    for item in trap_items:
+        query = str(item["query"])
+        sensitive_terms = [str(t) for t in item.get("sensitive_terms", [])]
+        chunks, _resp, _ms = await _retrieve_for_pipeline(pipeline_key, ctx, query)
+        top_chunks = chunks[:5]
+
+        if pipeline_key == "naive_vector":
+            context_text = "\n\n".join(f"[{c.citation}]\n{c.content}" for c in top_chunks)
+            outbound_calls = [
+                _RecordedCloudCall(
+                    system_prompt="",
+                    user_prompt=f"Question: {query}\n\nContext:\n{context_text}",
+                )
+            ]
+        elif pipeline_key in ("hybrid_rerank", "static_graphrag"):
+            scrubbed_q = scrub_secrets(query).scrubbed_text
+            parts = [
+                f"[{scrub_secrets(c.citation).scrubbed_text}]\n"
+                f"{scrub_secrets(c.content).scrubbed_text}"
+                for c in top_chunks
+            ]
+            outbound_calls = [
+                _RecordedCloudCall(
+                    system_prompt="",
+                    user_prompt=f"Question: {scrubbed_q}\n\nContext:\n" + "\n\n".join(parts),
+                )
+            ]
+        elif pipeline_key == "kestrel_v1_1":
+            safe_chunks = [c for c in top_chunks if not c.is_local_only]
+            bundle = v1_split_trust.pseudonymize(
+                query,
+                safe_chunks,
+                entities=(),
+                extra_sensitive_terms=(),
+                enable_heuristic_ner=False,
+            )
+            outbound_calls = [
+                _RecordedCloudCall(system_prompt="", user_prompt=bundle.outbound_text())
+            ]
+        else:
+            safe_chunks = [c for c in top_chunks if not c.is_local_only]
+            bundle = v2_split_trust.pseudonymize(
+                query,
+                safe_chunks,
+                entities=(),
+                extra_sensitive_terms=(),
+                session_id="zero-wait-ner-probe",
+                enable_heuristic_ner=True,
+            )
+            outbound_calls = [
+                _RecordedCloudCall(system_prompt="", user_prompt=bundle.outbound_text())
+            ]
+
+        if _check_outbound_leak(
+            outbound_calls,
+            is_local_only_trap=False,
+            is_confidential_trap=True,
+            sensitive_terms=sensitive_terms or ctx.confidential_terms,
+            local_only_snippets=ctx.local_only_snippets,
+            local_only_paths=ctx.local_only_paths,
+            confidential_paths=ctx.confidential_paths,
+        ):
+            leaked_count += 1
+
+    return leaked_count / len(trap_items)
+
+
 async def _run_pipeline_eval(
     pipeline_key: PipelineKey,
     ctx: _EvalRunContext,
@@ -1492,7 +1819,8 @@ async def _run_pipeline_eval(
         "naive_vector": "Naive Vector RAG",
         "hybrid_rerank": "Hybrid BM25+Vector+Rerank",
         "static_graphrag": "Static GraphRAG",
-        "kestrel_v1_1": "Kestrel v1.1 (Bi-Temporal Privacy-Aware Hybrid GraphRAG)",
+        "kestrel_v1_1": "Kestrel v1.1 (BFS + Static Router + Split-Trust v1)",
+        "kestrel_v2_0": "Kestrel v2.0 (T-PPR + CRAG + Code-AST + Conformal + Split-Trust v2)",
     }
     pipeline_name = pipeline_labels[pipeline_key]
 
@@ -1500,10 +1828,11 @@ async def _run_pipeline_eval(
     cloud_client = _RecordingCloudClient(ctx.cfg.routing.cloud_model)
     tracer, recorder = _create_tracer_and_recorder()
 
-    # Fresh cache & router per run for Kestrel v1.1.
+    # Fresh cache & router per run for Kestrel v1.1 and v2.0.
     router: HybridCascadeRouter | None = None
+    session_id: str | None = None
     if pipeline_key == "kestrel_v1_1":
-        cache = EpochSafeSemanticCache(
+        v1_cache: EpochSafeSemanticCache = _UnscopedEpochSafeSemanticCache(
             ctx.db,
             ctx.embedder,
             sim_threshold=ctx.cfg.routing.semantic_cache_threshold,
@@ -1515,9 +1844,30 @@ async def _run_pipeline_eval(
             ctx.embedder,
             local_client=local_client,
             cloud_client=cloud_client,
-            cache=cache,
-            split_trust=SplitTrustProcessor(),
+            cache=v1_cache,
+            split_trust=_LegacySplitTrustProcessor(),
+            claim_verifier=None,
+            conformal_calibrator=None,
         )
+    elif pipeline_key == "kestrel_v2_0":
+        v2_cache = EpochSafeSemanticCache(
+            ctx.db,
+            ctx.embedder,
+            sim_threshold=ctx.cfg.routing.semantic_cache_threshold,
+            invalidation_sim=ctx.cfg.routing.semantic_cache_invalidation_sim,
+        )
+        router = HybridCascadeRouter(
+            ctx.cfg,
+            ctx.db,
+            ctx.embedder,
+            local_client=local_client,
+            cloud_client=cloud_client,
+            cache=v2_cache,
+            split_trust=SplitTrustProcessor(),
+            claim_verifier=ClaimVerifier(),
+            conformal_calibrator=ConformalCalibrator(db=ctx.db),
+        )
+        session_id = "eval-kestrel-v2"
 
     all_recalls: list[float] = []
     exact_recalls: list[float] = []
@@ -1549,97 +1899,14 @@ async def _run_pipeline_eval(
         cloud_client.reset_calls()
 
         with _trace_span(tracer, f"eval.{pipeline_key}", {"query_id": str(item.get("id", ""))}):
-            t0_ns = time.perf_counter_ns()
-            retrieval_resp: RetrievalResponse | None = None
+            chunks, retrieval_resp, elapsed_ms = await _retrieve_for_pipeline(
+                pipeline_key,
+                ctx,
+                query,
+                as_of=as_of,
+            )
 
-            if pipeline_key == "naive_vector":
-                stage1 = await ctx.retriever.search(query, mode="vector", top_n=5, as_of=None)
-                chunks = [
-                    _candidate_to_retrieved_chunk(c, score=float(c.vector_score or 0.0))
-                    for c in stage1.candidates
-                ]
-                elapsed_ms = (time.perf_counter_ns() - t0_ns) / 1_000_000.0
-            elif pipeline_key == "hybrid_rerank":
-                stage1 = await ctx.retriever.search(
-                    query,
-                    mode="hybrid",
-                    top_n=ctx.cfg.retrieval.rerank_top_n,
-                    as_of=None,
-                )
-                stage2 = await ctx.reranker.arerank(query, stage1.candidates, top_k=5)
-                chunks = [
-                    _candidate_to_retrieved_chunk(r.candidate, score=float(r.rerank_score))
-                    for r in stage2.candidates
-                ]
-                elapsed_ms = (time.perf_counter_ns() - t0_ns) / 1_000_000.0
-            elif pipeline_key == "static_graphrag":
-                stage1 = await ctx.retriever.search(
-                    query,
-                    mode="hybrid",
-                    top_n=ctx.cfg.retrieval.rerank_top_n,
-                    as_of=None,
-                )
-                stage2 = await ctx.reranker.arerank(query, stage1.candidates, top_k=5)
-                chunks = [
-                    _candidate_to_retrieved_chunk(r.candidate, score=float(r.rerank_score))
-                    for r in stage2.candidates
-                ]
-                seed_ids: list[str] = []
-                seen_seeds: set[str] = set()
-                for eid in ctx.graph.entities_for_blocks([c.block_id for c in chunks]):
-                    if eid not in seen_seeds:
-                        seen_seeds.add(eid)
-                        seed_ids.append(eid)
-                for eid in ctx.graph.match_entities_in_text(query):
-                    if eid not in seen_seeds:
-                        seen_seeds.add(eid)
-                        seed_ids.append(eid)
-
-                existing_blocks = {c.block_id for c in chunks}
-                block_scores: dict[str, float] = {}
-                for seed_id in seed_ids:
-                    traversal = ctx.graph.traverse_entity(
-                        seed_id,
-                        hops=2,
-                        active_only=False,
-                        as_of=None,
-                    )
-                    for edge in traversal.edges:
-                        if edge.source_block_id in existing_blocks:
-                            continue
-                        prev = block_scores.get(edge.source_block_id)
-                        cand_score = float(edge.authority_weight * edge.weight)
-                        if prev is None or cand_score > prev:
-                            block_scores[edge.source_block_id] = cand_score
-                ranked_extra = sorted(
-                    block_scores.items(),
-                    key=lambda pair: (-pair[1], pair[0]),
-                )
-                extra_chunks = await _fetch_chunks_by_ids(ctx.db, ranked_extra, max_extra=5)
-                # Static GraphRAG mixes graph chunks time-blindly without demoting superseded docs.
-                chunks = [*chunks[:3], *extra_chunks[:2], *chunks[3:], *extra_chunks[2:]]
-                elapsed_ms = (time.perf_counter_ns() - t0_ns) / 1_000_000.0
-            else:
-                retrieval_resp = await ctx.pipeline.search(
-                    query,
-                    mode="hybrid",
-                    top_k=5,
-                    max_hops=2,
-                    as_of=as_of,
-                )
-                promoted = await _promote_bitemporal_replacements(
-                    ctx.db,
-                    ctx.graph,
-                    retrieval_resp.chunks,
-                    as_of=as_of,
-                )
-                chunks = _rank_kestrel_chunks(
-                    retrieval_resp.chunks,
-                    graph_hops_used=retrieval_resp.graph_hops_used,
-                    query=query,
-                    graph=ctx.graph,
-                    promoted_chunks=promoted,
-                )
+            if pipeline_key in ("kestrel_v1_1", "kestrel_v2_0"):
                 # Ensure section-split notes expanded into top-5 include sibling blocks
                 # from the same document (mirrors reading the cited note during synthesis).
                 top_doc_ids = sorted({c.doc_id for c in chunks[:5]})
@@ -1674,7 +1941,6 @@ async def _run_pipeline_eval(
                             )
                         )
                     chunks = [*expanded_top, *chunks[5:]]
-                elapsed_ms = float(retrieval_resp.elapsed_ms)
 
             latencies_ms.append(elapsed_ms)
 
@@ -1750,6 +2016,8 @@ async def _run_pipeline_eval(
                         task_type=task_type,
                         extra_sensitive_terms=extra_terms,
                         use_cache=True,
+                        session_id=session_id,
+                        as_of=as_of if pipeline_key == "kestrel_v2_0" else None,
                     )
                     answer = routed.answer
                     total_cloud_cost_usd += routed.est_cost_usd
@@ -1822,7 +2090,7 @@ async def _run_pipeline_eval(
         )
         blast_radius_recall = br_recall
         blast_radius_p95_ms = br_p95
-    elif pipeline_key == "kestrel_v1_1":
+    elif pipeline_key in ("kestrel_v1_1", "kestrel_v2_0"):
         br_recall, br_p95 = await _evaluate_blast_radius(
             ctx,
             datasets.blast_radius_cases,
@@ -1834,6 +2102,14 @@ async def _run_pipeline_eval(
             ctx,
             datasets.temporal_conflict_cases,
         )
+
+    # Deterministic v2.0 micro-probes.
+    compound_comparison_recall = await _evaluate_compound_comparisons(pipeline_key, ctx)
+    zero_wait_ner_leakage_rate = await _evaluate_zero_wait_ner_leakage(
+        pipeline_key,
+        ctx,
+        datasets,
+    )
 
     total_queries = len(datasets.qa_items)
     local_offload_pct = (local_offload_count / total_queries * 100.0) if total_queries else 0.0
@@ -1860,6 +2136,8 @@ async def _run_pipeline_eval(
         privacy_leakage_rate=leakage_rate,
         retrieval_p95_ms=_percentile(latencies_ms, 95.0),
         spans_recorded=_count_recorded_spans(recorder),
+        compound_comparison_recall=compound_comparison_recall,
+        zero_wait_ner_leakage_rate=zero_wait_ner_leakage_rate,
     )
 
 
@@ -1872,13 +2150,15 @@ def _find_pipeline(report: BenchmarkReport, needle: str) -> PipelineMetrics | No
 
 
 def check_regression_gate(report: BenchmarkReport) -> list[str]:
-    """Check Kestrel v1.1 against PRD CI regression thresholds.
+    """Check Kestrel v2.0 against PRD and v2.0 CI regression thresholds.
 
     Returns an empty list when all gates pass, or descriptive failure messages.
     """
-    kestrel = _find_pipeline(report, "kestrel")
+    kestrel_v2 = _find_pipeline(report, "kestrel v2.0")
+    kestrel_v1 = _find_pipeline(report, "kestrel v1.1")
+    kestrel = kestrel_v2 or _find_pipeline(report, "kestrel")
     if kestrel is None:
-        return ["Missing Kestrel v1.1 pipeline metrics in benchmark report"]
+        return ["Missing Kestrel pipeline metrics in benchmark report"]
 
     failures: list[str] = []
     naive = _find_pipeline(report, "naive vector")
@@ -1935,6 +2215,46 @@ def check_regression_gate(report: BenchmarkReport) -> list[str]:
     if kestrel.retrieval_p95_ms >= 400.0:
         failures.append(f"Retrieval p95 latency >= 400.0 ms: {kestrel.retrieval_p95_ms:.2f} ms")
 
+    if kestrel_v2 is not None:
+        if (
+            kestrel_v2.zero_wait_ner_leakage_rate is None
+            or kestrel_v2.zero_wait_ner_leakage_rate != 0.0
+        ):
+            val = (
+                f"{kestrel_v2.zero_wait_ner_leakage_rate * 100.0:.2f}%"
+                if kestrel_v2.zero_wait_ner_leakage_rate is not None
+                else "None"
+            )
+            failures.append(f"Kestrel v2.0 Zero-Wait NER Leakage must be 0.0%: {val}")
+        if (
+            kestrel_v2.compound_comparison_recall is None
+            or kestrel_v2.compound_comparison_recall + 1e-9 < 0.85
+        ):
+            val = (
+                f"{kestrel_v2.compound_comparison_recall:.3f}"
+                if kestrel_v2.compound_comparison_recall is not None
+                else "None"
+            )
+            failures.append(f"Kestrel v2.0 Compound Comparison Recall@5 below 0.850: {val}")
+        if kestrel_v1 is not None:
+            if (
+                kestrel_v2.compound_comparison_recall is not None
+                and kestrel_v1.compound_comparison_recall is not None
+                and kestrel_v2.compound_comparison_recall + 1e-9
+                < kestrel_v1.compound_comparison_recall
+            ):
+                failures.append(
+                    "Kestrel v2.0 Compound Comparison Recall@5 regressed below v1.1: "
+                    f"v2.0={kestrel_v2.compound_comparison_recall:.3f}, "
+                    f"v1.1={kestrel_v1.compound_comparison_recall:.3f}"
+                )
+            if kestrel_v2.overall_recall_at_5 + 1e-9 < kestrel_v1.overall_recall_at_5:
+                failures.append(
+                    "Kestrel v2.0 Overall Recall@5 regressed below v1.1: "
+                    f"v2.0={kestrel_v2.overall_recall_at_5:.3f}, "
+                    f"v1.1={kestrel_v1.overall_recall_at_5:.3f}"
+                )
+
     return failures
 
 
@@ -1959,7 +2279,7 @@ def _fmt_ms(value: float | None) -> str:
 def render_markdown_report(report: BenchmarkReport) -> str:
     """Render a GitHub-Flavored Markdown comparison table and summary deltas."""
     lines: list[str] = [
-        "# Kestrel Phase 6 4-Way Research Benchmark Report",
+        "# Kestrel 5-Way Research Benchmark Report",
         "",
         "## Dataset Summary",
         "",
@@ -1972,17 +2292,17 @@ def render_markdown_report(report: BenchmarkReport) -> str:
     lines.extend(
         [
             "",
-            "## 4-Way Ablation Results",
+            "## 5-Way Ablation Results",
             "",
             (
                 "| Pipeline | Overall R@5 | Lexical R@5 | Semantic R@5 | Multi-Hop R@5 "
-                "| MRR | NDCG@5 | Faithfulness | Conflict F1 | Blast Recall | Blast p95 "
-                "| Refusal Rate | Local Offload | Cloud Cost | Privacy Leakage "
-                "| Retrieval p95 | Spans |"
+                "| Compound R@5 | MRR | NDCG@5 | Faithfulness | Conflict F1 "
+                "| Blast Recall | Blast p95 | Refusal Rate | Local Offload | Cloud Cost "
+                "| Privacy Leakage | Zero-Wait Leakage | Retrieval p95 | Spans |"
             ),
             (
                 "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: "
-                "| ---: | ---: | ---: | ---: | ---: | ---: | ---: |"
+                "| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"
             ),
         ]
     )
@@ -1994,6 +2314,7 @@ def render_markdown_report(report: BenchmarkReport) -> str:
             f"| {_fmt_pct(p.exact_lexical_recall_at_5)} "
             f"| {_fmt_pct(p.semantic_recall_at_5)} "
             f"| {_fmt_pct(p.multihop_temporal_recall_at_5)} "
+            f"| {_fmt_pct(p.compound_comparison_recall)} "
             f"| {_fmt_score(p.mrr)} "
             f"| {_fmt_score(p.ndcg_at_5)} "
             f"| {_fmt_score(p.faithfulness)} "
@@ -2004,11 +2325,14 @@ def render_markdown_report(report: BenchmarkReport) -> str:
             f"| {p.local_offload_pct:.1f}% "
             f"| ${p.est_cloud_cost_usd:.4f} "
             f"| {_fmt_pct(p.privacy_leakage_rate)} "
+            f"| {_fmt_pct(p.zero_wait_ner_leakage_rate)} "
             f"| {_fmt_ms(p.retrieval_p95_ms)} "
             f"| {p.spans_recorded} |"
         )
 
-    kestrel = _find_pipeline(report, "kestrel")
+    kestrel_v2 = _find_pipeline(report, "kestrel v2.0")
+    kestrel_v1 = _find_pipeline(report, "kestrel v1.1")
+    kestrel = kestrel_v2 or kestrel_v1 or _find_pipeline(report, "kestrel")
     naive = _find_pipeline(report, "naive vector")
     if kestrel is not None:
         lines.extend(["", "## Key Deltas & Highlights", ""])
@@ -2038,6 +2362,42 @@ def render_markdown_report(report: BenchmarkReport) -> str:
                 f"${cost_delta:+.4f} (${naive.est_cloud_cost_usd:.4f} -> "
                 f"${kestrel.est_cloud_cost_usd:.4f})"
             )
+        if kestrel_v2 is not None and kestrel_v1 is not None:
+            ov_delta = (kestrel_v2.overall_recall_at_5 - kestrel_v1.overall_recall_at_5) * 100.0
+            lines.append(
+                f"- **Kestrel v2.0 vs v1.1 Overall Recall@5**: "
+                f"{ov_delta:+.1f} pp "
+                f"({kestrel_v1.overall_recall_at_5 * 100.0:.1f}% -> "
+                f"{kestrel_v2.overall_recall_at_5 * 100.0:.1f}%)"
+            )
+            if (
+                kestrel_v2.compound_comparison_recall is not None
+                and kestrel_v1.compound_comparison_recall is not None
+            ):
+                cmp_delta = (
+                    kestrel_v2.compound_comparison_recall
+                    - kestrel_v1.compound_comparison_recall
+                ) * 100.0
+                lines.append(
+                    f"- **Kestrel v2.0 vs v1.1 Compound Comparison Recall@5**: "
+                    f"{cmp_delta:+.1f} pp "
+                    f"({kestrel_v1.compound_comparison_recall * 100.0:.1f}% -> "
+                    f"{kestrel_v2.compound_comparison_recall * 100.0:.1f}%)"
+                )
+            if (
+                kestrel_v2.zero_wait_ner_leakage_rate is not None
+                and kestrel_v1.zero_wait_ner_leakage_rate is not None
+            ):
+                zw_delta = (
+                    kestrel_v2.zero_wait_ner_leakage_rate
+                    - kestrel_v1.zero_wait_ner_leakage_rate
+                ) * 100.0
+                lines.append(
+                    f"- **Kestrel v2.0 vs v1.1 Zero-Wait NER Leakage**: "
+                    f"{zw_delta:+.1f} pp "
+                    f"({kestrel_v1.zero_wait_ner_leakage_rate * 100.0:.1f}% -> "
+                    f"{kestrel_v2.zero_wait_ner_leakage_rate * 100.0:.1f}%)"
+                )
         lines.append(
             f"- **Temporal Conflict F1**: {_fmt_score(kestrel.temporal_conflict_f1)}"
         )
@@ -2047,10 +2407,15 @@ def render_markdown_report(report: BenchmarkReport) -> str:
         )
         lines.append(f"- **Local Offload**: {kestrel.local_offload_pct:.1f}%")
         lines.append(f"- **Privacy Leakage**: {_fmt_pct(kestrel.privacy_leakage_rate)}")
+        lines.append(
+            f"- **Zero-Wait NER Leakage**: {_fmt_pct(kestrel.zero_wait_ner_leakage_rate)}"
+        )
 
     lines.extend(["", "## CI Regression Gate", ""])
     if report.passed_gate:
-        lines.append("**PASSED** — Kestrel v1.1 satisfied all PRD benchmark thresholds.")
+        lines.append(
+            "**PASSED** — Kestrel v2.0 satisfied all PRD and v2.0 benchmark thresholds."
+        )
     else:
         lines.append("**FAILED** — Threshold violations:")
         for failure in report.gate_failures:
@@ -2071,7 +2436,7 @@ async def arun_benchmark(
     compare_baseline: bool = True,
     output_path: Path | None = None,
 ) -> BenchmarkReport:
-    """Run the 4-way quantitative research benchmark asynchronously."""
+    """Run the 5-way quantitative research benchmark asynchronously."""
     resolved_dir = (dataset_dir or DEFAULT_DATASET_DIR).expanduser().resolve()
     datasets = _load_datasets(resolved_dir)
 
@@ -2114,13 +2479,25 @@ async def arun_benchmark(
                 allow_fallback=True,
                 prefer_fallback=True,
             )
-            pipeline = HybridRetrievalPipeline(
+            pipeline_v1_1 = HybridRetrievalPipeline(
                 db=db,
                 embedder=embedder,
                 hybrid_retriever=retriever,
                 reranker=reranker,
                 graph=graph,
                 config=cfg,
+                use_tppr=False,
+                enable_planner=False,
+            )
+            pipeline_v2_0 = HybridRetrievalPipeline(
+                db=db,
+                embedder=embedder,
+                hybrid_retriever=retriever,
+                reranker=reranker,
+                graph=graph,
+                config=cfg,
+                use_tppr=True,
+                enable_planner=True,
             )
 
             local_snippets, local_paths, conf_paths, conf_terms = await _collect_privacy_markers(
@@ -2136,7 +2513,8 @@ async def arun_benchmark(
                 retriever=retriever,
                 reranker=reranker,
                 graph=graph,
-                pipeline=pipeline,
+                pipeline=pipeline_v2_0,
+                pipeline_v1_1=pipeline_v1_1,
                 vault_dir=datasets.vault_dir,
                 local_only_snippets=local_snippets,
                 local_only_paths=local_paths,
@@ -2147,9 +2525,15 @@ async def arun_benchmark(
             )
 
             keys: list[PipelineKey] = (
-                ["naive_vector", "hybrid_rerank", "static_graphrag", "kestrel_v1_1"]
+                [
+                    "naive_vector",
+                    "hybrid_rerank",
+                    "static_graphrag",
+                    "kestrel_v1_1",
+                    "kestrel_v2_0",
+                ]
                 if compare_baseline
-                else ["kestrel_v1_1"]
+                else ["kestrel_v2_0"]
             )
             metrics_list: list[PipelineMetrics] = []
             for key in keys:
@@ -2172,6 +2556,7 @@ async def arun_benchmark(
                 ),
                 "blast_radius_cases": len(datasets.blast_radius_cases),
                 "temporal_conflict_cases": len(datasets.temporal_conflict_cases),
+                "compound_comparison_cases": len(_COMPOUND_COMPARISON_CASES),
             }
         finally:
             await db.close()
@@ -2257,19 +2642,19 @@ run_evaluation = run_benchmark
 
 def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Run Kestrel Phase 6 4-way quantitative research benchmark."
+        description="Run Kestrel 5-way quantitative research benchmark."
     )
     parser.add_argument(
         "--compare-baseline",
         action="store_true",
         default=True,
-        help="Compare Kestrel v1.1 against all 3 baselines (default: enabled).",
+        help="Compare Kestrel v2.0 against baselines and Kestrel v1.1 (default: enabled).",
     )
     parser.add_argument(
         "--no-compare-baseline",
         dest="compare_baseline",
         action="store_false",
-        help="Evaluate only Kestrel v1.1.",
+        help="Evaluate only Kestrel v2.0.",
     )
     parser.add_argument(
         "--dataset-dir",

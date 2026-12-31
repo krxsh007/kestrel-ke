@@ -141,6 +141,7 @@ class _BlockRecord:
     title: str | None
     doc_timestamp: str | None
     content: str
+    char_end: int | None = None
 
 
 def _utc_now_iso() -> str:
@@ -317,6 +318,42 @@ class GardenerWorkflows:
             updated_text = f"{original_text}\n\n{body}\n"
         return generate_unified_diff(file_path, original_text, updated_text)
 
+    @classmethod
+    def _insert_at_block_span_diff(
+        cls,
+        file_path: Path,
+        char_end: int | None,
+        addition: str,
+    ) -> str:
+        """Insert ``addition`` surgically after the block ending at ``char_end``.
+
+        Falls back to ``_append_section_diff`` when ``char_end`` is missing or out
+        of bounds. Preserves standard unified diff context (``n=3``) for safe
+        rebasing.
+        """
+        original_text = file_path.read_text(encoding="utf-8")
+        body = addition.strip()
+        if not body:
+            return generate_unified_diff(file_path, original_text, original_text)
+
+        if char_end is None or not (0 < char_end <= len(original_text)):
+            return cls._append_section_diff(file_path, addition)
+
+        if original_text[char_end - 1] == "\n":
+            insert_pos = char_end
+            updated_text = f"{original_text[:insert_pos]}\n{body}\n{original_text[insert_pos:]}"
+        else:
+            newline_idx = original_text.find("\n", char_end)
+            if newline_idx == -1:
+                updated_text = f"{original_text}\n\n{body}\n"
+            else:
+                insert_pos = newline_idx + 1
+                updated_text = (
+                    f"{original_text[:insert_pos]}\n{body}\n{original_text[insert_pos:]}"
+                )
+
+        return generate_unified_diff(file_path, original_text, updated_text)
+
     async def run_link_suggester(self, *, min_similarity: float = 0.85) -> list[dict[str, Any]]:
         """Suggest missing wikilinks between semantically similar or entity-sharing notes."""
         doc_rows = await self.db.fetch_all(
@@ -463,7 +500,8 @@ class GardenerWorkflows:
 
     async def _load_markdown_blocks(self) -> dict[str, _BlockRecord]:
         rows = await self.db.fetch_all(
-            "SELECT b.block_id, b.doc_id, b.content, d.path, d.title, d.doc_timestamp "
+            "SELECT b.block_id, b.doc_id, b.content, b.char_end, "
+            "d.path, d.title, d.doc_timestamp "
             "FROM blocks b "
             "JOIN documents d ON b.doc_id = d.doc_id "
             "WHERE d.source_type = 'markdown' "
@@ -481,6 +519,7 @@ class GardenerWorkflows:
                     str(row["doc_timestamp"]) if row["doc_timestamp"] is not None else None
                 ),
                 content=str(row["content"]),
+                char_end=int(row["char_end"]) if row["char_end"] is not None else None,
             )
         return records
 
@@ -878,7 +917,11 @@ class GardenerWorkflows:
                     f"\n> [SUPERSEDED by [[{newer_label}]] on {ts_label}]: "
                     f"{decision.rationale}\n"
                 )
-                unified_diff = self._append_section_diff(Path(decision.older_file_path), addition)
+                unified_diff = self._insert_at_block_span_diff(
+                    Path(decision.older_file_path),
+                    older_block.char_end,
+                    addition,
+                )
                 result = await self.diff_applier.stage_diff(
                     file_path=decision.older_file_path,
                     unified_diff=unified_diff,
@@ -926,7 +969,11 @@ class GardenerWorkflows:
                 if marker in older_text:
                     continue
                 addition = f"\n> [CONFLICT with [[{newer_label}]]]: {decision.rationale}\n"
-                unified_diff = self._append_section_diff(Path(decision.older_file_path), addition)
+                unified_diff = self._insert_at_block_span_diff(
+                    Path(decision.older_file_path),
+                    older_block.char_end,
+                    addition,
+                )
                 result = await self.diff_applier.stage_diff(
                     file_path=decision.older_file_path,
                     unified_diff=unified_diff,
@@ -962,6 +1009,7 @@ class GardenerWorkflows:
         staged: list[dict[str, Any]] = []
         seen_annotations: set[tuple[str, str, str]] = set()
         file_text_cache: dict[str, str | None] = {}
+        block_char_ends: dict[str, int | None] = {}
 
         for entity_ref in changed_entities:
             blast = self.graph.analyze_impact(entity_ref, max_hops=max_hops)
@@ -1003,7 +1051,25 @@ class GardenerWorkflows:
                     f"Downstream entity '{node.canonical_name}' depends on '{root_label}' "
                     f"(hop {node.hop_distance}): {chain_text}"
                 )
-                unified_diff = self._append_section_diff(Path(node.file_path), f"\n{marker}\n")
+                char_end: int | None = None
+                if node.source_block_id:
+                    if node.source_block_id not in block_char_ends:
+                        span_row = await self.db.fetch_one(
+                            "SELECT char_end FROM blocks WHERE block_id = ?",
+                            (node.source_block_id,),
+                        )
+                        block_char_ends[node.source_block_id] = (
+                            int(span_row["char_end"])
+                            if span_row is not None and span_row["char_end"] is not None
+                            else None
+                        )
+                    char_end = block_char_ends[node.source_block_id]
+
+                unified_diff = self._insert_at_block_span_diff(
+                    Path(node.file_path),
+                    char_end,
+                    f"\n{marker}\n",
+                )
                 result = await self.diff_applier.stage_diff(
                     file_path=node.file_path,
                     unified_diff=unified_diff,

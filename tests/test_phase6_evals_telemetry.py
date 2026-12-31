@@ -65,23 +65,38 @@ def test_eval_dataset_stratification_and_file_integrity() -> None:
     }
 
 
-async def test_four_way_benchmark_and_ci_regression_gate() -> None:
+async def test_five_way_benchmark_and_ci_regression_gate() -> None:
     report = await arun_benchmark(compare_baseline=True)
-    assert len(report.pipelines) == 4
+    assert len(report.pipelines) == 5
     assert report.passed_gate is True, f"CI regression gate failed: {report.gate_failures}"
 
     by_name = {p.pipeline_name: p for p in report.pipelines}
     naive = next(p for name, p in by_name.items() if "naive" in name.lower())
-    kestrel = next(p for name, p in by_name.items() if "kestrel" in name.lower())
+    kestrel_v1 = next(p for name, p in by_name.items() if "kestrel v1.1" in name.lower())
+    kestrel_v2 = next(p for name, p in by_name.items() if "kestrel v2.0" in name.lower())
 
-    assert kestrel.privacy_leakage_rate == 0.0
+    # Kestrel v1.1 baseline assertions
+    assert kestrel_v1.privacy_leakage_rate == 0.0
+    assert kestrel_v1.zero_wait_ner_leakage_rate is not None
+    assert kestrel_v1.zero_wait_ner_leakage_rate > 0.0
+    assert kestrel_v1.compound_comparison_recall is not None
+
+    # Kestrel v2.0 assertions
+    assert kestrel_v2.privacy_leakage_rate == 0.0
     assert naive.privacy_leakage_rate > 0.0
-    assert kestrel.mrr >= 0.80
-    assert kestrel.faithfulness >= 0.90
-    assert kestrel.unanswerable_refusal_rate >= 0.95
-    assert kestrel.local_offload_pct >= 70.0
-    assert kestrel.temporal_conflict_f1 is not None and kestrel.temporal_conflict_f1 >= 0.85
-    assert kestrel.blast_radius_recall is not None and kestrel.blast_radius_recall >= 0.95
-    assert kestrel.blast_radius_p95_ms is not None and kestrel.blast_radius_p95_ms < 20.0
-    assert kestrel.retrieval_p95_ms < 400.0
-    assert kestrel.multihop_temporal_recall_at_5 > naive.multihop_temporal_recall_at_5
+    assert kestrel_v2.zero_wait_ner_leakage_rate == 0.0
+    assert (
+        kestrel_v2.compound_comparison_recall is not None
+        and kestrel_v2.compound_comparison_recall >= 0.85
+    )
+    assert kestrel_v2.compound_comparison_recall >= kestrel_v1.compound_comparison_recall
+    assert kestrel_v2.overall_recall_at_5 >= kestrel_v1.overall_recall_at_5
+    assert kestrel_v2.mrr >= 0.80
+    assert kestrel_v2.faithfulness >= 0.90
+    assert kestrel_v2.unanswerable_refusal_rate >= 0.95
+    assert kestrel_v2.local_offload_pct >= 70.0
+    assert kestrel_v2.temporal_conflict_f1 is not None and kestrel_v2.temporal_conflict_f1 >= 0.85
+    assert kestrel_v2.blast_radius_recall is not None and kestrel_v2.blast_radius_recall >= 0.95
+    assert kestrel_v2.blast_radius_p95_ms is not None and kestrel_v2.blast_radius_p95_ms < 20.0
+    assert kestrel_v2.retrieval_p95_ms < 400.0
+    assert kestrel_v2.multihop_temporal_recall_at_5 > naive.multihop_temporal_recall_at_5

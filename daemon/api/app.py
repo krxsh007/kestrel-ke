@@ -352,6 +352,7 @@ def create_app(
                 sandbox=sandbox,
                 backup_dir=cfg.daemon.resolved_db_path.parent / "backups",
                 event_bus=event_bus,
+                on_file_applied=ingestion_engine.ingest_file,
             )
             gardener_workflows = GardenerWorkflows(
                 db=db,

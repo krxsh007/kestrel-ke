@@ -81,21 +81,23 @@ Kestrel exposes **6 Pydantic-validated tools** (`search_knowledge`, `traverse_en
 
 ---
 
-## 4-Way Quantitative Research Benchmark
+## 5-Way Quantitative Research Benchmark (v1.1 → v2.0)
 
-Reproducible via `uv run kestrel eval --compare-baseline` over the bundled 54-document evaluation vault (`evals/datasets/vault/`: 52 Markdown notes + 2 PDFs, 136 blocks, 52 entities, 56 bi-temporal edges) and 100 stratified golden Q&A pairs (`evals/datasets/qa_100.json`: 25 exact lexical, 25 single-hop semantic, 30 multi-hop/temporal, 20 unanswerable/conflict/privacy traps):
+Reproducible via `uv run kestrel eval --compare-baseline` over the bundled 54-document evaluation vault (`evals/datasets/vault/`: 52 Markdown notes + 2 PDFs, 136 blocks, 52 entities, 56 bi-temporal edges), 100 stratified golden Q&A pairs (`evals/datasets/qa_100.json`: 25 exact lexical, 25 single-hop semantic, 30 multi-hop/temporal, 20 unanswerable/conflict/privacy traps), and v2.0 compound-comparison & zero-wait NER probes:
 
-| Pipeline | Overall R@5 | Lexical R@5 | Semantic R@5 | Multi-Hop R@5 | MRR | NDCG@5 | Faithfulness | Conflict F1 | Blast Recall | Blast p95 | Refusal Rate | Local Offload | Cloud Cost | Privacy Leakage | Retrieval p95 |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Naive Vector RAG | 82.2% | 90.0% | 68.0% | 80.6% | 0.741 | 0.733 | 0.794 | N/A | N/A | N/A | 0.0% | 0.0% | $0.9227 | 100.0% | 1.10 ms |
-| Hybrid BM25+Vector+Rerank | 89.5% | 92.0% | 96.0% | 77.8% | 0.825 | 0.809 | 0.839 | N/A | N/A | N/A | 0.0% | 0.0% | $1.0573 | 100.0% | 3.16 ms |
-| Static GraphRAG | 92.9% | 94.0% | 96.0% | 86.7% | 0.825 | 0.830 | 0.835 | N/A | 100.0% | 0.05 ms | 0.0% | 0.0% | $1.3554 | 100.0% | 3.56 ms |
-| **Kestrel v1.1 (Full Bi-Temporal Privacy-Aware Hybrid GraphRAG)** | **94.4%** | **98.0%** | **96.0%** | **87.8%** | **0.857** | **0.857** | **0.960** | **1.000** | **100.0%** | **0.04 ms** | **100.0%** | **81.0%** | **$0.3430** | **0.0%** | **3.58 ms** |
+| Pipeline | Overall R@5 | Lexical R@5 | Semantic R@5 | Multi-Hop R@5 | Compound R@5 | MRR | NDCG@5 | Faithfulness | Conflict F1 | Blast Recall | Blast p95 | Refusal Rate | Local Offload | Cloud Cost | Privacy Leakage | Zero-Wait Leakage | Retrieval p95 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Naive Vector RAG | 82.2% | 90.0% | 68.0% | 80.6% | 83.3% | 0.741 | 0.733 | 0.794 | N/A | N/A | N/A | 0.0% | 0.0% | $0.9227 | 100.0% | 100.0% | 1.06 ms |
+| Hybrid BM25+Vector+Rerank | 89.5% | 92.0% | 96.0% | 77.8% | 75.0% | 0.831 | 0.813 | 0.839 | N/A | N/A | N/A | 0.0% | 0.0% | $1.0573 | 100.0% | 100.0% | 3.07 ms |
+| Static GraphRAG | 92.6% | 94.0% | 96.0% | 85.6% | 75.0% | 0.831 | 0.831 | 0.833 | N/A | 100.0% | 0.06 ms | 0.0% | 0.0% | $1.4029 | 100.0% | 100.0% | 3.40 ms |
+| Kestrel v1.1 (BFS + Static Router + Split-Trust v1) | 93.5% | 96.0% | 96.0% | 86.7% | 91.7% | 0.846 | 0.845 | 0.960 | 1.000 | 100.0% | 0.05 ms | 100.0% | 81.0% | $0.3409 | 0.0% | 100.0% | 7.69 ms |
+| **Kestrel v2.0 (T-PPR + CRAG + Code-AST + Conformal + Split-Trust v2)** | **95.8%** | **98.0%** | **100.0%** | **88.9%** | **100.0%** | **0.860** | **0.863** | **0.968** | **1.000** | **100.0%** | **0.05 ms** | **100.0%** | **81.0%** | **$0.3454** | **0.0%** | **0.0%** | **7.97 ms** |
 
 ### Quality, Privacy & Cost Highlights
-- **Privacy Leakage:** Reduced from `100.0%` (unprotected baselines) to **`0.0%`** across all `#local-only` and `#confidential` split-trust traps.
-- **Cost & Local Offload:** **`81.0%`** of queries served locally or from the epoch-safe semantic cache, cutting simulated cloud spend by **`62.8%`** (`$0.9227` → `$0.3430`).
-- **Bi-Temporal & Impact Accuracy:** **`1.000`** Temporal Conflict/Supersession F1 and **`100.0%`** deterministic `DEPENDS_ON` Blast-Radius Recall in **`0.04 ms`** (`0` LLM calls).
+- **v2.0 Retrieval & Compound Gains:** Overall Recall@5 rises to **`95.8%`** (**`100.0%`** Semantic R@5, **`98.0%`** Lexical R@5, **`88.9%`** Multi-Hop/Temporal R@5, **`100.0%`** Compound Comparison R@5 via CRAG Sub-Query Coverage RRF, **`0.860`** MRR, **`0.968`** Faithfulness).
+- **Zero-Wait & Split-Trust Privacy:** Reduces both steady-state Privacy Leakage (`100.0%` → **`0.0%`**) and **Zero-Wait Unextracted NER Leakage** (`100.0%` in v1.1 before async graph extraction → **`0.0%`** in v2.0) while preserving multi-turn HMAC session pseudonyms and context/temporal/privacy-scoped semantic caching.
+- **Cost & Local Offload:** **`81.0%`** of queries served locally or from the scoped semantic cache, cutting simulated cloud spend by **`62.6%`** (`$0.9227` → `$0.3454`).
+- **Bi-Temporal & Unified Code+Doc Impact:** **`1.000`** Temporal Conflict/Supersession F1 and **`100.0%`** deterministic Blast-Radius Recall across Markdown + Python/TypeScript/SQL AST symbols in **`0.05 ms`** (`0` LLM calls).
 - **CI Regression Gate:** `.github/workflows/ci.yml` executes `ruff`, `mypy`, `pytest`, and `evals.runner --compare-baseline --fail-on-gate` on every push and pull request.
 
 ---
